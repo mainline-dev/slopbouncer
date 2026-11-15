@@ -19,12 +19,14 @@ module Slopbouncer
 
     # gone: tests no longer in the file. fresh: tests that are new to it.
     # The caller decides whether a gone test turned up in another file.
-    def self.call(file, before, after)
+    # equivalents: groups of assertion names the project says make the same
+    # check.
+    def self.call(file, before, after, equivalents: [])
       named = same_name(before, after)
       gone = without(before, named.map(&:first))
       fresh = without(after, named.map(&:last))
       reworded = reworded(gone, fresh)
-      Result.new(findings: (named + reworded).flat_map { |was, test| weaker(file, was, test) },
+      Result.new(findings: (named + reworded).flat_map { |was, test| weaker(file, was, test, equivalents) },
         gone: without(gone, reworded.map(&:first)), fresh: without(fresh, reworded.map(&:last)))
     end
 
@@ -99,22 +101,33 @@ module Slopbouncer
       total.zero? ? 0.0 : shared.to_f / total
     end
 
-    def self.weaker(file, was, now)
+    def self.weaker(file, was, now, equivalents)
       finding = ->(rule, **rest) { Finding.new(file: file, test: now.name, rule: rule, **rest) }
-      lost = was.assertions.reject { |assertion| now.assertions.map(&:form).include?(assertion.form) }
-      gained = now.assertions.reject { |assertion| was.assertions.map(&:form).include?(assertion.form) }
+      lost = was.assertions.reject { |assertion| now.assertions.any? { |other| same_check?(assertion, other, equivalents) } }
+      gained = now.assertions.reject { |assertion| was.assertions.any? { |other| same_check?(other, assertion, equivalents) } }
       found = lost.map do |assertion|
-        edit = gained.find { |other| edited_value(assertion, other) }
+        edit = gained.find { |other| edited_value(assertion, other, equivalents) }
         next finding.call('assertion_removed', detail: assertion.source) unless edit
 
         gained.delete(edit)
-        before, after = edited_value(assertion, edit)
-        finding.call(EDITED.fetch(edit.sides[edited_place(assertion, edit)], 'assertion_changed'),
+        before, after = edited_value(assertion, edit, equivalents)
+        finding.call(EDITED.fetch(edit.sides[edited_place(assertion, edit, equivalents)], 'assertion_changed'),
           detail: edit.source, before: before, after: after)
       end
       found << finding.call('skip_added', detail: 'marked to be skipped') if now.skipped && !was.skipped
       found << finding.call('no_assertions', detail: 'asserts nothing') if asserts_nothing?(now) && was.form != now.form
       found
+    end
+
+    # Two assertions make the same check when they parse the same, or when the
+    # project has declared their names equivalent and their arguments parse
+    # the same.
+    def self.same_check?(was, now, equivalents)
+      was.form == now.form || (equivalent?(was.method, now.method, equivalents) && was.forms == now.forms)
+    end
+
+    def self.equivalent?(one, other, equivalents)
+      one == other || equivalents.any? { |group| group.include?(one) && group.include?(other) }
     end
 
     # A test with no assertions of its own still asserts when a hook in its
@@ -124,20 +137,21 @@ module Slopbouncer
     end
 
     # The one argument that differs between two calls of the same assertion,
-    # as [before, after], when everything else about them is the same.
-    def self.edited_value(was, now)
-      place = edited_place(was, now)
+    # or of two the project declared equivalent, as [before, after], when
+    # everything else about them is the same.
+    def self.edited_value(was, now, equivalents = [])
+      place = edited_place(was, now, equivalents)
       [was.arguments[place], now.arguments[place]] if place
     end
 
     # Where that one differing argument is.
-    def self.edited_place(was, now)
-      return unless was.method == now.method && was.arguments.size == now.arguments.size
+    def self.edited_place(was, now, equivalents = [])
+      return unless equivalent?(was.method, now.method, equivalents) && was.arguments.size == now.arguments.size
 
       differing = was.forms.each_index.reject { |place| was.forms[place] == now.forms[place] }
       differing.first if differing.size == 1
     end
     private_class_method :same_name, :pair, :without, :reworded, :rewritten?, :most_alike, :one_edit?, :likeness, :weaker,
-      :asserts_nothing?, :edited_value, :edited_place
+      :asserts_nothing?, :edited_value, :edited_place, :same_check?, :equivalent?
   end
 end

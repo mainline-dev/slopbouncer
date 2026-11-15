@@ -68,6 +68,7 @@ For each one, do one of two things before you finish:
 | `test_deleted` | A test, or its whole file, was deleted |
 | `skip_added` | A test was marked to be skipped or pending |
 | `no_assertions` | A test the change touched asserts nothing |
+| `equivalents_changed` | The assertions declared equivalent in `.slopbouncer.yml` changed, naming each group added or removed |
 
 ## What it leaves alone
 
@@ -144,6 +145,16 @@ assertions:
 ```
 
 A test that only calls helpers Slopbouncer has not been told about looks like a test with no assertions.
+
+When two assertions make the same check, as a framework's assertion and the helper you wrap round it might, declare them equivalent in the same file:
+
+```yaml
+equivalents:
+  - [assert_selector, assert_shown]
+  - [assert_no_selector, refute_shown]
+```
+
+An assertion replaced by an equivalent one with the same arguments is then not flagged. With different arguments it is flagged as an edit, as `assertion_changed`. A change to these declarations is flagged as `equivalents_changed` in the same change, so declaring them cannot quietly hide a weaker test.
 
 ## Its limits
 

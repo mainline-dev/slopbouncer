@@ -13,6 +13,7 @@ What changed in each version of Slopbouncer.
 - It runs on Ruby 3.2 and later. Before, it asked for Ruby 3.4.
 - Its reports say tests look weaker, where they said tests got weaker. A finding is something to look at, and the tool cannot tell whether the change was intended.
 - An edited assertion is named by the side that changed. `expected_value_changed` is now only for what an assertion expects. When the thing it checks is edited, that is `subject_changed`. When Slopbouncer cannot tell the sides apart, as with a helper of your own or an assertion's message, that is `assertion_changed`. Before, all three were reported as `expected_value_changed`.
+- A project can declare assertions that make the same check under `equivalents` in `.slopbouncer.yml`. One replaced by an equivalent with the same arguments is not flagged. A change to the declarations is flagged as `equivalents_changed`.
 
 ## 0.3.0 - 2026-11-12
 

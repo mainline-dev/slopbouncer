@@ -17,6 +17,7 @@ module Slopbouncer
 
   # A project's own settings, in the directory the command is run from:
   #   assertions: the names of its helper methods that count as assertions.
+  #   equivalents: groups of assertion names that make the same check.
   CONFIG = '.slopbouncer.yml'
 
   TEST_FILE = %r{(\A|/)(test|spec)/.*\.rb\z|(\A|/)(test_[^/]*|[^/]*_(test|spec))\.rb\z}
@@ -33,14 +34,40 @@ module Slopbouncer
     raise Error, USAGE if base.to_s.empty? || (target.include?('..') && head.to_s.empty?)
 
     helpers = settings.fetch('assertions', [])
-    results = Git.changed(base, head).filter_map do |changed|
+    equivalents = settings.fetch('equivalents', [])
+    changes = Git.changed(base, head)
+    results = changes.filter_map do |changed|
       next unless [changed.before_path, changed.after_path].compact.all? { |path| path.match?(TEST_FILE) }
 
       before = changed.before_path ? RubyTests.in(Git.show(base, changed.before_path), helpers: helpers) : []
       after = changed.after_path ? RubyTests.in(Git.show(head, changed.after_path), helpers: helpers) : []
-      [changed.after_path || changed.before_path, Compare.call(changed.after_path || changed.before_path, before, after)]
+      file = changed.after_path || changed.before_path
+      [file, Compare.call(file, before, after, equivalents: equivalents)]
     end
-    results.flat_map { |_file, result| result.findings } + deleted(results)
+    results.flat_map { |_file, result| result.findings } + deleted(results) + equivalents_changed(changes, base, head)
+  end
+
+  # Declaring assertions equivalent quiets Slopbouncer about them, so a
+  # change to what is declared is a finding of its own, naming each group of
+  # names added and removed.
+  def self.equivalents_changed(changes, base, head)
+    changed = changes.find { |file| [file.before_path, file.after_path].include?(CONFIG) }
+    return [] unless changed
+
+    was = declared(changed.before_path && Git.show(base, changed.before_path))
+    now = declared(changed.after_path && Git.show(head, changed.after_path))
+    said = (now - was).map { |group| "added #{group.join(' = ')}" } + (was - now).map { |group| "removed #{group.join(' = ')}" }
+    return [] if said.empty?
+
+    [Compare::Finding.new(file: CONFIG, test: 'equivalent assertions', rule: 'equivalents_changed', detail: said.join('; '))]
+  end
+
+  # The groups of equivalent names a settings file declares, each in order.
+  def self.declared(text)
+    groups = text ? (YAML.safe_load(text) || {}).fetch('equivalents', []) : []
+    groups.map { |group| Array(group).map(&:to_s).sort }
+  rescue Psych::Exception => e
+    raise Error, "#{CONFIG} could not be read: #{e.message}"
   end
 
   # A test that has gone from one file is deleted unless the same test, body
@@ -186,5 +213,5 @@ module Slopbouncer
       "#{finding.file}: #{finding.test}: #{finding.rule}: #{what}"
     }.join("\n")
   end
-  private_class_method :deleted, :settings, :said, :help, :printed, :install, :stop_hook, :working_directory, :hook_input, :to_the_agent
+  private_class_method :deleted, :equivalents_changed, :declared, :settings, :said, :help, :printed, :install, :stop_hook, :working_directory, :hook_input, :to_the_agent
 end
