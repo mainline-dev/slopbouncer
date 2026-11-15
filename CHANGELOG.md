@@ -14,6 +14,7 @@ What changed in each version of Slopbouncer.
 - Its reports say tests look weaker, where they said tests got weaker. A finding is something to look at, and the tool cannot tell whether the change was intended.
 - An edited assertion is named by the side that changed. `expected_value_changed` is now only for what an assertion expects. When the thing it checks is edited, that is `subject_changed`. When Slopbouncer cannot tell the sides apart, as with a helper of your own or an assertion's message, that is `assertion_changed`. Before, all three were reported as `expected_value_changed`.
 - A project can declare assertions that make the same check under `equivalents` in `.slopbouncer.yml`. One replaced by an equivalent with the same arguments is not flagged. A change to the declarations is flagged as `equivalents_changed`.
+- A coding agent's hook sends the agent back only for findings it has not been shown for the work in hand, and lets it finish when nothing is new. It forgets a finding once it goes, and forgets everything when HEAD moves. The command run by hand, the pre-push stage and `--json` still report everything.
 
 ## 0.3.0 - 2026-11-12
 

@@ -57,6 +57,8 @@ For each one, do one of two things before you finish:
 2. Leave the change, and tell the person which behaviour changed and why the test had to change with it.
 ```
 
+The hook remembers what it has shown the agent for the work in hand, and sends it back only for findings it has not been shown. When nothing is new it lets the agent finish and says nothing. A finding that is put right and later brought back is shown again, and once HEAD moves, as it does on a commit, the memory starts empty. It keeps this in `slopbouncer-explained.json` in the git directory, never in the working tree. A change to the assertions declared equivalent is shown on every stop. The command run by hand, the pre-push stage and `--json` never use this memory and always report everything.
+
 ## What it flags
 
 | Rule | When |

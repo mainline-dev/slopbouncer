@@ -6,6 +6,7 @@ require_relative 'slopbouncer/version'
 require_relative 'slopbouncer/git'
 require_relative 'slopbouncer/ruby_tests'
 require_relative 'slopbouncer/compare'
+require_relative 'slopbouncer/explained'
 require_relative 'slopbouncer/agents'
 require_relative 'slopbouncer/install'
 require_relative 'slopbouncer/terminal_report'
@@ -155,15 +156,16 @@ module Slopbouncer
   end
 
   # Run as a coding agent's stop hook. The agent is stopped from finishing
-  # once and told what it weakened, in the way its own harness expects. A
-  # mistake in how the hook is set up never stops the agent: it is said on
-  # standard error and the agent is let finish.
+  # once and told what it weakened, in the way its own harness expects, and
+  # only about what it has not been told already. A mistake in how the hook
+  # is set up never stops the agent: it is said on standard error and the
+  # agent is let finish.
   def self.stop_hook(target, input, agent_name)
     agent = Agents.named(agent_name)
     told = hook_input(input)
     return 0 if agent.stopped_before?(told)
 
-    findings = Dir.chdir(working_directory(told)) { check(target) }
+    findings = Dir.chdir(working_directory(told)) { Explained.unseen(check(target)) }
     return 0 if findings.empty?
 
     output, error, status = agent.block(to_the_agent(findings, target))

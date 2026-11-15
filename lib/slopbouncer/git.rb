@@ -36,6 +36,16 @@ module Slopbouncer
       @root ||= run('rev-parse', '--show-toplevel').strip
     end
 
+    # Where git keeps its own files for this repository, outside the working
+    # tree.
+    def self.directory
+      run('rev-parse', '--git-dir').strip
+    end
+
+    def self.head
+      run('rev-parse', 'HEAD').strip
+    end
+
     # Outside a repository git answers a diff with its whole help text, so
     # this is asked first.
     def self.repository?

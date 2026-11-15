@@ -90,6 +90,10 @@ class Driver
     File.realpath(@dir)
   end
 
+  def changed_in_the_working_tree
+    git('status', '--porcelain', '--untracked-files=all').lines.map { |line| line[3..].strip }
+  end
+
   def slopbouncer(*arguments, input: '', from: @dir)
     output, error, status = Open3.capture3(RbConfig.ruby, BIN, *arguments, chdir: from, stdin_data: input)
     Run.new(findings: findings_in(output), status: status.exitstatus, output: output, error: error)

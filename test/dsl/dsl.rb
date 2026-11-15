@@ -50,6 +50,21 @@ module SlopbouncerDSL
       input: input || JSON.generate('stop_hook_active' => stopped_before))
   end
 
+  # The agent's work committed as it stands, so HEAD moves on.
+  def commit_the_work
+    @driver.commit({})
+  end
+
+  # What the plain command prints for everything since the base.
+  def reported_since_base
+    @driver.slopbouncer(@base).output
+  end
+
+  # The files git sees as changed or new in the working tree.
+  def changed_in_the_working_tree
+    @driver.changed_in_the_working_tree
+  end
+
   # The stop hook run from outside the repository, told where the agent is
   # working the way a harness tells it: in the hook's input.
   def as_the_agents_stop_hook_from_elsewhere
