@@ -16,6 +16,7 @@ What changed in each version of Slopbouncer.
 - A project can declare assertions that make the same check under `equivalents` in `.slopbouncer.yml`. One replaced by an equivalent with the same arguments is not flagged. A change to the declarations is flagged as `equivalents_changed`.
 - A coding agent's hook sends the agent back only for findings it has not been shown for the work in hand, and lets it finish when nothing is new. It forgets a finding once it goes, and forgets everything when HEAD moves. The command run by hand, the pre-push stage and `--json` still report everything.
 - When a change touches nothing but tests, assertions written another way, one for one, are shown at a terminal and to an agent as one line: "Test refactor: 23 assertions reworded in 6 files, no other code changed." `--all`, piped output and `--json` list them. Anything that could be a weaker test is still reported in full, and an agent is not sent back for the line alone.
+- A method defined in the tests that changed, and that tests assert through, is reported once as `helper_changed`, with how many tests depend on it. Slopbouncer cannot judge such a change and asks for it to be looked at.
 
 ## 0.3.0 - 2026-11-12
 

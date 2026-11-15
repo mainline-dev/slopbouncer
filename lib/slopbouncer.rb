@@ -46,16 +46,60 @@ module Slopbouncer
       file = changed.after_path || changed.before_path
       [file, Compare.call(file, before, after, equivalents: equivalents)]
     end
-    findings = results.flat_map { |_file, result| result.findings } + deleted(results) + equivalents_changed(changes, base, head)
+    findings = results.flat_map { |_file, result| result.findings } + deleted(results) +
+               equivalents_changed(changes, base, head) + helpers_changed(changes, base, head, helpers)
     findings.each { |finding| finding.reworded = nil } unless tests_only?(changes)
     findings
+  end
+
+  # A method the tests define whose body changed, and that tests assert
+  # through, is reported once with how many tests depend on it. Slopbouncer
+  # cannot judge such a change, so it asks for it to be looked at.
+  def self.helpers_changed(changes, base, head, helpers)
+    changes.select { |changed| changed.before_path && changed.after_path&.end_with?('.rb') && in_tests?(changed.after_path) }
+           .flat_map { |changed| changed_helpers(changed, base, head, helpers) }
+  end
+
+  def self.changed_helpers(changed, base, head, helpers)
+    was = RubyTests.methods_in(Git.show(base, changed.before_path))
+    source = Git.show(head, changed.after_path)
+    now = RubyTests.methods_in(source)
+    altered = now.keys.select { |name| was.key?(name) && was[name] != now[name] }
+    return [] if altered.empty?
+
+    tests = dependants_of(source, head, helpers)
+    altered.filter_map do |name|
+      count = tests.count { |test| test.assertions.any? { |assertion| assertion.names.include?(name) } }
+      next if count.zero?
+
+      Compare::Finding.new(file: changed.after_path, test: name, rule: 'helper_changed',
+        detail: "#{name} changed, and #{count} #{count == 1 ? 'test asserts' : 'tests assert'} through it. " \
+                'Slopbouncer cannot judge a change to a helper, so look at this one.')
+    end
+  end
+
+  # The tests that could call a helper: those in its own file when it holds
+  # tests, and otherwise those in every test file.
+  def self.dependants_of(source, head, helpers)
+    own = RubyTests.in(source, helpers: helpers)
+    return own if own.any?
+
+    Git.files(head).select { |file| file.match?(TEST_FILE) }.flat_map do |file|
+      RubyTests.in(Git.show(head, file), helpers: helpers)
+    rescue Errno::ENOENT
+      []
+    end
+  end
+
+  def self.in_tests?(path)
+    path.match?(TEST_FILE) || path.match?(TEST_DIRECTORY)
   end
 
   # A change touches only the tests when every file it changed is a test, is
   # in a test directory, or is the settings file that says how tests are read.
   def self.tests_only?(changes)
     changes.all? do |changed|
-      [changed.before_path, changed.after_path].compact.all? { |path| path.match?(TEST_FILE) || path.match?(TEST_DIRECTORY) || path == CONFIG }
+      [changed.before_path, changed.after_path].compact.all? { |path| in_tests?(path) || path == CONFIG }
     end
   end
 
@@ -236,5 +280,5 @@ module Slopbouncer
       "#{finding.file}: #{finding.test}: #{finding.rule}: #{what}"
     }.join("\n")
   end
-  private_class_method :deleted, :tests_only?, :equivalents_changed, :declared, :settings, :said, :help, :printed, :install, :stop_hook, :working_directory, :hook_input, :to_the_agent
+  private_class_method :deleted, :helpers_changed, :changed_helpers, :dependants_of, :in_tests?, :tests_only?, :equivalents_changed, :declared, :settings, :said, :help, :printed, :install, :stop_hook, :working_directory, :hook_input, :to_the_agent
 end

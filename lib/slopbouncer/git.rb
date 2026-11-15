@@ -46,6 +46,13 @@ module Slopbouncer
       run('rev-parse', 'HEAD').strip
     end
 
+    # Every file in the repository at a commit, or in the working tree, new
+    # files included, when no commit is given.
+    def self.files(revision)
+      listed = revision ? run('ls-tree', '-r', '--name-only', '--full-name', revision) : run('ls-files', '--cached', '--others', '--exclude-standard', '--full-name')
+      listed.lines.map(&:chomp)
+    end
+
     # Outside a repository git answers a diff with its whole help text, so
     # this is asked first.
     def self.repository?

@@ -14,8 +14,10 @@ module Slopbouncer
     # arguments and source are as written, for showing. forms and form are
     # what the same things parse to, for telling whether anything changed.
     # sides says which side of the assertion each argument is on, :expected
-    # or :subject, where the reader knows the assertion.
-    Assertion = Struct.new(:method, :arguments, :source, :forms, :form, :sides, keyword_init: true)
+    # or :subject, where the reader knows the assertion. names are the
+    # methods it calls and the symbols it names, as assert_predicate order,
+    # :paid? names paid?.
+    Assertion = Struct.new(:method, :arguments, :source, :forms, :form, :sides, :names, keyword_init: true)
 
     # The assertions whose sides the reader knows, and where each argument
     # sits: what is expected, or the subject, the thing being checked. An
@@ -54,6 +56,18 @@ module Slopbouncer
     # helpers: the project's own method names that count as assertions.
     def self.in(source, helpers: [])
       Reader.new(helpers).read(Prism.parse(source).value)
+    end
+
+    # The methods a file defines, other than tests written as methods, each
+    # with what it parses to.
+    def self.methods_in(source)
+      found = {}
+      walk = lambda do |node|
+        found[node.name.to_s] = Form.of(node) if node.is_a?(Prism::DefNode) && !node.name.start_with?('test_')
+        node.compact_child_nodes.each { |child| walk.call(child) }
+      end
+      walk.call(Prism.parse(source).value)
+      found
     end
 
     # Walks the syntax tree, keeping the names of the groups it is inside.
@@ -237,7 +251,16 @@ module Slopbouncer
 
       def made(node, method, parts, sides)
         Assertion.new(method: method, arguments: parts.map { |part| tidy(part) }, source: tidy(node),
-          forms: parts.map { |part| Form.of(part) }, form: Form.of(node), sides: sides)
+          forms: parts.map { |part| Form.of(part) }, form: Form.of(node), sides: sides, names: names_in(node))
+      end
+
+      def names_in(node)
+        calls_in(node).map { |call| call.name.to_s } + symbols_in(node)
+      end
+
+      def symbols_in(node)
+        own = node.is_a?(Prism::SymbolNode) ? [node.unescaped] : []
+        own + node.compact_child_nodes.flat_map { |child| symbols_in(child) }
       end
 
       def about_a_subject?(node)
