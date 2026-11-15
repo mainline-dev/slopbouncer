@@ -13,7 +13,26 @@ module Slopbouncer
     Test = Struct.new(:name, :assertions, :skipped, :body, :hooked, :form, keyword_init: true)
     # arguments and source are as written, for showing. forms and form are
     # what the same things parse to, for telling whether anything changed.
-    Assertion = Struct.new(:method, :arguments, :source, :forms, :form, keyword_init: true)
+    # sides says which side of the assertion each argument is on, :expected
+    # or :subject, where the reader knows the assertion.
+    Assertion = Struct.new(:method, :arguments, :source, :forms, :form, :sides, keyword_init: true)
+
+    # The assertions whose sides the reader knows, and where each argument
+    # sits: what is expected, or the subject, the thing being checked. An
+    # argument past the end of its list, such as the message shown when the
+    # assertion fails, is on no side it knows.
+    SIDES = {
+      %i[assert_equal refute_equal assert_same refute_same assert_match refute_match
+         assert_instance_of refute_instance_of assert_kind_of refute_kind_of] => %i[expected subject],
+      %i[assert_in_delta refute_in_delta assert_in_epsilon refute_in_epsilon] => %i[expected subject expected],
+      %i[assert_includes refute_includes assert_predicate refute_predicate
+         assert_respond_to refute_respond_to] => %i[subject expected],
+      %i[assert_operator refute_operator] => %i[subject expected expected],
+      %i[assert refute assert_nil refute_nil assert_empty refute_empty] => %i[subject]
+    }.flat_map { |names, sides| names.map { |name| [name, sides] } }.to_h.freeze
+    # Assertions whose every argument is what is expected: the subject of
+    # _(total).must_equal 5 is what must_equal is called on.
+    ALL_EXPECTED = /\A(must|wont)_|\Aassert_raises\z/
 
     GROUPS = %i[describe context feature shared_examples shared_examples_for shared_context].freeze
     SKIPPED_GROUPS = %i[xdescribe xcontext xfeature].freeze
@@ -185,7 +204,14 @@ module Slopbouncer
       end
 
       def assertion(node)
-        made(node, node.name.to_s, node.arguments&.arguments.to_a)
+        parts = node.arguments&.arguments.to_a
+        made(node, node.name.to_s, parts, sides_of(node.name, parts.size))
+      end
+
+      def sides_of(name, count)
+        return Array.new(count, :expected) if name.match?(ALL_EXPECTED)
+
+        SIDES.fetch(name, [])
       end
 
       def expectation?(call)
@@ -204,13 +230,14 @@ module Slopbouncer
         matcher = node.arguments&.arguments&.first
         plain = matcher.is_a?(Prism::CallNode) && matcher.receiver.nil? && matcher.block.nil?
         expected = plain ? matcher.arguments&.arguments.to_a : [matcher].compact
+        subject = subject_of(node)
         made(node, [(node.receiver.name if about_a_subject?(node)), node.name, (matcher.name if plain)].compact.join(' '),
-          subject_of(node) + expected)
+          subject + expected, [:subject] * subject.size + [:expected] * expected.size)
       end
 
-      def made(node, method, parts)
+      def made(node, method, parts, sides)
         Assertion.new(method: method, arguments: parts.map { |part| tidy(part) }, source: tidy(node),
-          forms: parts.map { |part| Form.of(part) }, form: Form.of(node))
+          forms: parts.map { |part| Form.of(part) }, form: Form.of(node), sides: sides)
       end
 
       def about_a_subject?(node)

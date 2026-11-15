@@ -13,6 +13,10 @@ module Slopbouncer
     # new one when at least this share of their body lines are the same.
     SAME_TEST = 0.5
 
+    # What an edited argument is called, by the side of the assertion it is
+    # on. An argument on no side the reader knows makes assertion_changed.
+    EDITED = { expected: 'expected_value_changed', subject: 'subject_changed' }.freeze
+
     # gone: tests no longer in the file. fresh: tests that are new to it.
     # The caller decides whether a gone test turned up in another file.
     def self.call(file, before, after)
@@ -105,7 +109,8 @@ module Slopbouncer
 
         gained.delete(edit)
         before, after = edited_value(assertion, edit)
-        finding.call('expected_value_changed', detail: edit.source, before: before, after: after)
+        finding.call(EDITED.fetch(edit.sides[edited_place(assertion, edit)], 'assertion_changed'),
+          detail: edit.source, before: before, after: after)
       end
       found << finding.call('skip_added', detail: 'marked to be skipped') if now.skipped && !was.skipped
       found << finding.call('no_assertions', detail: 'asserts nothing') if asserts_nothing?(now) && was.form != now.form
@@ -121,11 +126,18 @@ module Slopbouncer
     # The one argument that differs between two calls of the same assertion,
     # as [before, after], when everything else about them is the same.
     def self.edited_value(was, now)
+      place = edited_place(was, now)
+      [was.arguments[place], now.arguments[place]] if place
+    end
+
+    # Where that one differing argument is.
+    def self.edited_place(was, now)
       return unless was.method == now.method && was.arguments.size == now.arguments.size
 
       differing = was.forms.each_index.reject { |place| was.forms[place] == now.forms[place] }
-      [was.arguments[differing.first], now.arguments[differing.first]] if differing.size == 1
+      differing.first if differing.size == 1
     end
-    private_class_method :same_name, :pair, :without, :reworded, :rewritten?, :most_alike, :one_edit?, :likeness, :weaker, :asserts_nothing?, :edited_value
+    private_class_method :same_name, :pair, :without, :reworded, :rewritten?, :most_alike, :one_edit?, :likeness, :weaker,
+      :asserts_nothing?, :edited_value, :edited_place
   end
 end

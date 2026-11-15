@@ -42,7 +42,7 @@ describe 'a spec that got weaker' do
     given basket_spec('expect(basket.total).to eq(5)')
     change basket_spec('expect(basket.size).to eq(5)')
 
-    assert_equal [%w[expected_value_changed basket.total basket.size]], edited
+    assert_equal [%w[subject_changed basket.total basket.size]], edited
   end
 
   it 'is flagged for the expectation it lost when a matcher is swapped for another' do
