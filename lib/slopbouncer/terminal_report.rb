@@ -5,7 +5,8 @@ module Slopbouncer
   # tests flagged in it underneath, each rule with its detail under its test,
   # and a count at the end. Colour is optional; the layout is the same without.
   # Past LIMIT findings it gives a count of each rule in each file, unless
-  # asked for them all.
+  # asked for them all. Assertions a change that only touches tests rewrote
+  # are one line at the end, unless asked for them all.
   module TerminalReport
     LIMIT = 30
     BOLD = 1
@@ -17,8 +18,16 @@ module Slopbouncer
                 'expected_value_changed' => YELLOW, 'skip_added' => YELLOW }.freeze
 
     def self.call(findings, colour:, all: false)
+      reworded = all ? [] : findings.select(&:reworded)
+      return [listed(findings - reworded, colour, all, quiet: true), Slopbouncer.test_refactor(reworded)].compact.join("\n\n") if reworded.any?
+
+      listed(findings, colour, all)
+    end
+
+    # The findings as a person reads them, or nothing for none.
+    def self.listed(findings, colour, all, quiet: false)
       paint = ->(text, code) { colour ? "\e[#{code}m#{text}\e[0m" : text }
-      return paint.call('No tests look weaker.', GREEN) if findings.empty?
+      return (quiet ? nil : paint.call('No tests look weaker.', GREEN)) if findings.empty?
 
       files = findings.group_by(&:file)
       tests = files.sum { |_file, found| found.map(&:test).uniq.size }
@@ -50,6 +59,6 @@ module Slopbouncer
     def self.count(tests, files)
       "#{tests} #{tests == 1 ? 'test looks' : 'tests look'} weaker in #{files} #{files == 1 ? 'file' : 'files'}"
     end
-    private_class_method :counted, :rule, :file, :detail, :count
+    private_class_method :listed, :counted, :rule, :file, :detail, :count
   end
 end

@@ -79,6 +79,16 @@ The hook remembers what it has shown the agent for the work in hand, and sends i
 - A test that was reworded, moved to another file, or both, with its checks unchanged.
 - Files that are not tests.
 
+## A change that only rewords tests
+
+When a change touches nothing but tests, their directories and `.slopbouncer.yml`, an assertion removed from a test that gained as many as it lost, and has as many in all as before or more, is taken to be reworded. At a terminal and in an agent's hook those are one line:
+
+```
+Test refactor: 23 assertions reworded in 6 files, no other code changed.
+```
+
+`--all` lists them, and piped output and `--json` always do. Everything else is still reported in full, among them a deleted test, a test that asserts nothing, a test with fewer assertions than before, `expected_value_changed`, `subject_changed` and `equivalents_changed`. An agent is not sent back for the line alone. As soon as the same change touches a file outside the tests, every finding is reported as usual.
+
 ## Running it yourself and in a pipeline
 
 An agent set on a passing build can still get round a hook, so keep running the plain command where a person will see it. In a pipeline, or before a push, it is the backstop to the hook.
