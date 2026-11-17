@@ -9,6 +9,7 @@ require_relative 'slopbouncer/compare'
 require_relative 'slopbouncer/explained'
 require_relative 'slopbouncer/agents'
 require_relative 'slopbouncer/install'
+require_relative 'slopbouncer/commit_hook'
 require_relative 'slopbouncer/terminal_report'
 
 # A static check that flags tests which got weaker in a change, so a person
@@ -35,6 +36,16 @@ module Slopbouncer
     base, head = target.split('..', 2)
     raise Error, USAGE if base.to_s.empty? || (target.include?('..') && head.to_s.empty?)
 
+    findings_between(base, head)
+  end
+
+  # The findings for what is staged for the next commit, as the commit hook
+  # reads it: only what git will commit, whatever else is in the working tree.
+  def self.check_staged
+    findings_between(Git.staged_base, Git::STAGED)
+  end
+
+  def self.findings_between(base, head)
     helpers = settings.fetch('assertions', [])
     equivalents = settings.fetch('equivalents', [])
     changes = Git.changed(base, head)
@@ -155,6 +166,8 @@ module Slopbouncer
 
     words = arguments.reject { |argument| argument.start_with?('--') }
     return install(words.drop(1), arguments) if words.first == 'install'
+    return CommitHook.call(words[1].to_s) if words.first == 'commit-msg'
+    return stats(arguments) if words.first == 'stats'
 
     target = words.first
     agent = arguments.find { |argument| argument == '--agent' || argument.start_with?('--agent=') }
@@ -180,15 +193,18 @@ module Slopbouncer
       Usage:
         slopbouncer main..HEAD       the commits in a range
         slopbouncer HEAD             everything since one commit, committed or not
-        slopbouncer install AGENT    set up a coding agent's hook: #{Agents::ALL.keys.join(', ')}
+        slopbouncer install          set up the commit hook in this repository
+        slopbouncer install AGENT    the commit hook, and for claude-code a rule denying --no-verify
+        slopbouncer stats            how often the commit hook has stopped a commit
 
       Options:
         --json           print the findings as JSON
         --strict         exit with 1 when anything is flagged
         --all            at a terminal, list every finding however many there are
         --color          use the terminal layout, in colour, wherever the output goes
-        --agent=NAME     run as that coding agent's hook
-        --local          with install claude-code, keep the hook out of the shared settings
+        --agent=NAME     run as that coding agent's turn-end hook
+        --turn-end       with install AGENT, set up its turn-end hook instead: #{Agents::ALL.keys.join(', ')}
+        --local          with install claude-code, keep what it adds out of the shared settings
         -h, --help       print this
         -v, --version    print the version
     HELP
@@ -207,15 +223,37 @@ module Slopbouncer
     TerminalReport.call(findings, colour: asked || ENV['NO_COLOR'].to_s.empty?, all: arguments.include?('--all'))
   end
 
-  # Sets a coding agent up in the current directory: slopbouncer install claude-code
+  # Sets the commit hook up in the current repository, for a coding agent if
+  # one is named: slopbouncer install claude-code. With --turn-end, sets up
+  # that agent's turn-end hook instead.
   def self.install(words, arguments)
-    raise Error, "Say which agent to set up: #{Agents::ALL.keys.join(', ')}" if words.empty?
+    local = arguments.include?('--local')
+    if arguments.include?('--turn-end')
+      raise Error, "Say which agent's turn-end hook to set up: #{Agents::ALL.keys.join(', ')}" if words.empty?
 
-    puts Install.call(words.first, local: arguments.include?('--local'))
+      puts Install.call(words.first, local: local)
+    else
+      puts Install.commit_hook(words.first, local: local)
+    end
     0
   rescue Error => e
     warn e.message
     2
+  end
+
+  # The counts the commit hook has logged, as lines, or as JSON when asked.
+  def self.stats(arguments)
+    totals = CommitLog.totals
+    return said(JSON.pretty_generate(totals)) if arguments.include?('--json')
+
+    said(<<~STATS)
+      Commits checked: #{totals['checked']}
+      Stopped: #{totals['stopped']}
+      Findings: #{totals['findings']}
+      Explained in the commit message: #{totals['explained_in_message']}
+      Already explained (repeats not asked about): #{totals['already_explained']}
+      Not checked, because Slopbouncer could not run: #{totals['not_checked']}
+    STATS
   end
 
   # Run as a coding agent's stop hook. The agent is stopped from finishing
@@ -280,5 +318,5 @@ module Slopbouncer
       "#{finding.file}: #{finding.test}: #{finding.rule}: #{what}"
     }.join("\n")
   end
-  private_class_method :deleted, :helpers_changed, :changed_helpers, :dependants_of, :in_tests?, :tests_only?, :equivalents_changed, :declared, :settings, :said, :help, :printed, :install, :stop_hook, :working_directory, :hook_input, :to_the_agent
+  private_class_method :findings_between, :deleted, :helpers_changed, :changed_helpers, :dependants_of, :in_tests?, :tests_only?, :equivalents_changed, :declared, :settings, :said, :help, :printed, :install, :stats, :stop_hook, :working_directory, :hook_input, :to_the_agent
 end

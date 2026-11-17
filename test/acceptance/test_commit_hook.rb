@@ -1,0 +1,136 @@
+# frozen_string_literal: true
+
+require_relative '../dsl/dsl'
+
+# At commit time, whoever commits: Slopbouncer reads the tests the commit
+# changes, as staged, and stops a commit that weakens one until its message
+# says why, in a "Test changes:" section. What has been explained once is
+# remembered, so the same change committed again goes through quietly.
+describe 'a commit that changes tests' do
+  include SlopbouncerDSL
+
+  def basket(adds_up, priced = 'assert_equal 9, price')
+    "describe 'Basket' do\n  it 'adds up' do\n#{adds_up.map { |line| "    #{line}\n" }.join}  end\n" \
+      "  it 'is priced' do\n    #{priced}\n  end\nend\n"
+  end
+
+  def as_it_was
+    basket(['assert_equal 5, total', 'assert_equal 2, size'])
+  end
+
+  def weaker
+    basket(['assert_equal 5, total'])
+  end
+
+  def explained(*tests)
+    "Make the basket simpler\n\nTest changes:\n#{tests.map { |test| "- #{the_test_file}: #{test}: #{reason}\n" }.join}"
+  end
+
+  def reason
+    'size moved to its own test'
+  end
+
+  before do
+    given as_it_was
+    install_the_commit_hook
+  end
+
+  it 'goes through, saying nothing, when it changes no test' do
+    stage 'lib/basket.rb' => "class Basket\nend\n"
+
+    committed = commit_staged('Add the basket')
+
+    assert_equal [0, ''], [committed.status, committed.error]
+    assert committed_as?('Add the basket')
+  end
+
+  it 'goes through when it only adds tests' do
+    stage basket(['assert_equal 5, total', 'assert_equal 2, size', 'assert_equal 1, count'])
+
+    assert_equal 0, commit_staged('Count the items').status
+  end
+
+  it 'is stopped when it weakens a test, with each finding on a line and the lines to explain it' do
+    stage weaker
+
+    stopped = commit_staged('Make the basket simpler')
+
+    assert_equal 1, stopped.status
+    refute committed_as?('Make the basket simpler')
+    assert_includes stopped.error, "#{the_test_file}: Basket adds up: assertion_removed: assert_equal 2, size"
+    assert_includes stopped.error, "Test changes:\n- #{the_test_file}: Basket adds up: "
+  end
+
+  it 'goes through once its message says why, for each test it weakens' do
+    stage weaker
+
+    assert_equal 0, commit_staged(explained('Basket adds up')).status
+  end
+
+  it 'is stopped while one test it weakens has no reason, naming only that one' do
+    stage basket(['assert_equal 5, total'], 'assert_equal 10, price')
+
+    stopped = commit_staged(explained('Basket adds up'))
+
+    assert_equal 1, stopped.status
+    assert_includes stopped.error, 'Basket is priced'
+    refute_includes stopped.error, 'Basket adds up'
+  end
+
+  it 'counts a test named without a reason as not explained' do
+    stage weaker
+
+    stopped = commit_staged("Make the basket simpler\n\nTest changes:\n- #{the_test_file}: Basket adds up:\n")
+
+    assert_equal 1, stopped.status
+  end
+
+  it 'goes through quietly when the same change, explained once, is committed again' do
+    stage weaker
+    commit_staged(explained('Basket adds up'))
+    undo_the_last_commit_keeping_it_staged
+
+    again = commit_staged('Make the basket simpler')
+
+    assert_equal [0, ''], [again.status, again.error]
+  end
+
+  it 'reads the change as staged, whatever is left unstaged' do
+    edit_without_committing weaker
+    stage 'lib/basket.rb' => "class Basket\nend\n"
+
+    assert_equal 0, commit_staged('Add the basket').status
+
+    stage weaker
+    edit_without_committing as_it_was
+
+    assert_equal 1, commit_staged('Make the basket simpler').status
+  end
+
+  it 'always asks about a change to the assertions declared equivalent, however often it was explained' do
+    stage '.slopbouncer.yml' => "equivalents:\n  - [assert_equal, assert_same]\n"
+    commit_staged("Declare equivalents\n\nTest changes:\n- .slopbouncer.yml: equivalent assertions: they compare the same here\n")
+    undo_the_last_commit_keeping_it_staged
+
+    assert_equal 1, commit_staged('Declare equivalents').status
+  end
+
+  it 'lets the commit through, saying why, when it cannot check it' do
+    stage weaker
+    stage '.slopbouncer.yml' => "assertions: [unclosed\n"
+
+    let_through = commit_staged('Make the basket simpler')
+
+    assert_equal 0, let_through.status
+    assert_includes let_through.error, 'This commit was not checked'
+  end
+
+  it 'lets the commit through, saying why, when the command is not there to run' do
+    stage weaker
+
+    let_through = commit_staged('Make the basket simpler', on_the_path: false)
+
+    assert_equal 0, let_through.status
+    assert_includes let_through.error, 'This commit was not checked'
+  end
+end

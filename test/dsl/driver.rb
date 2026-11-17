@@ -4,6 +4,7 @@ require 'fileutils'
 require 'json'
 require 'open3'
 require 'pty'
+require 'tempfile'
 require 'tmpdir'
 
 # Drives the real command line against a throwaway git repository: writes
@@ -35,7 +36,7 @@ class Driver
       File.write(full, source)
     end
     git('add', '-A')
-    git('commit', '-q', '--allow-empty', '-m', 'change')
+    git('commit', '-q', '--allow-empty', '--no-verify', '-m', 'change')
     git('rev-parse', 'HEAD').strip
   end
 
@@ -43,6 +44,45 @@ class Driver
     FileUtils.mkdir_p(File.dirname(File.join(@dir, to)))
     git('mv', from, to)
     git('commit', '-q', '-m', 'move')
+  end
+
+  def stage(files)
+    files.each { |path, source| write(path, source) }
+    git('add', '--', *files.keys)
+  end
+
+  # Commits what is staged through git, which runs the repository's hooks.
+  # Off the path, the hooks find git and a shell and nothing else.
+  def commit_staged(message, on_the_path:)
+    path = on_the_path ? "#{File.dirname(BIN)}#{File::PATH_SEPARATOR}#{ENV.fetch('PATH')}" : bare_path
+    Tempfile.create('message') do |file|
+      file.write(message)
+      file.close
+      output, error, status = Open3.capture3({ 'PATH' => path }, 'git', 'commit', '-q', '-F', file.path, chdir: @dir)
+      Run.new(findings: nil, status: status.exitstatus, output: output, error: error)
+    end
+  end
+
+  def last_message
+    git('log', '-1', '--format=%B').strip
+  end
+
+  def undo_last_commit
+    git('reset', '-q', '--soft', 'HEAD~1')
+  end
+
+  # Where git looks for a hook, relative to the repository.
+  def hook_path(name)
+    git('rev-parse', '--git-path', "hooks/#{name}").strip
+  end
+
+  def write_hook(name, source)
+    write(hook_path(name), source)
+    File.chmod(0o755, File.join(@dir, hook_path(name)))
+  end
+
+  def keep_hooks_in(directory)
+    git('config', 'core.hooksPath', directory)
   end
 
   def write(path, source)
@@ -100,6 +140,15 @@ class Driver
   end
 
   private
+
+  # A directory holding git and nothing else, with the system's shell
+  # directories after it, so no slopbouncer command can be found.
+  def bare_path
+    @bare ||= Dir.mktmpdir('slopbouncer-bare')
+    git_binary = Open3.capture2('sh', '-c', 'command -v git').first.strip
+    FileUtils.ln_sf(git_binary, File.join(@bare, 'git'))
+    [@bare, '/usr/bin', '/bin'].join(File::PATH_SEPARATOR)
+  end
 
   def findings_in(output)
     JSON.parse(output)

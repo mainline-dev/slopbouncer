@@ -4,7 +4,7 @@ require_relative '../dsl/dsl'
 
 # One command sets a coding agent up to run Slopbouncer when it finishes, so
 # nobody has to paste a block of settings from the README.
-describe 'setting up Claude Code' do
+describe "setting up Claude Code's turn-end hook" do
   include SlopbouncerDSL
 
   SETTINGS = '.claude/settings.json'
@@ -15,13 +15,13 @@ describe 'setting up Claude Code' do
   end
 
   it 'writes the hook into a project that has no settings yet' do
-    assert_equal 0, install('claude-code').status
+    assert_equal 0, install('claude-code', '--turn-end').status
     assert_equal 1, stop_hooks_in(SETTINGS).size
   end
 
   it 'sets up a hook that really stops an agent that weakened a test' do
     weakened_work
-    install('claude-code')
+    install('claude-code', '--turn-end')
 
     assert_equal 2, run_stop_hook_from(SETTINGS).status
   end
@@ -33,7 +33,7 @@ describe 'setting up Claude Code' do
                          'PreToolUse' => [{ 'matcher' => 'Bash', 'hooks' => [{ 'type' => 'command', 'command' => 'true' }] }] }
     )
 
-    install('claude-code')
+    install('claude-code', '--turn-end')
     settings = JSON.parse(file(SETTINGS))
 
     assert_equal ['Bash(git *)'], settings.dig('permissions', 'allow')
@@ -43,15 +43,15 @@ describe 'setting up Claude Code' do
   end
 
   it 'changes nothing when it is already set up' do
-    install('claude-code')
+    install('claude-code', '--turn-end')
     once = file(SETTINGS)
 
-    assert_equal 0, install('claude-code').status
+    assert_equal 0, install('claude-code', '--turn-end').status
     assert_equal once, file(SETTINGS)
   end
 
   it 'can keep the hook to one person, out of the shared settings' do
-    install('claude-code', '--local')
+    install('claude-code', '--turn-end', '--local')
 
     assert_equal 1, stop_hooks_in('.claude/settings.local.json').size
     refute file_exists?(SETTINGS)
@@ -60,7 +60,7 @@ describe 'setting up Claude Code' do
   it 'refuses settings it cannot read, and leaves them as they were' do
     have_file SETTINGS, '{ not json'
 
-    assert_equal 2, install('claude-code').status
+    assert_equal 2, install('claude-code', '--turn-end').status
     assert_equal '{ not json', file(SETTINGS)
   end
 
@@ -94,7 +94,7 @@ end
 
 # Cursor keeps hooks in .cursor/hooks.json. Its stop hook answers on standard
 # output: a follow-up message that Cursor gives the agent as its next turn.
-describe 'setting up Cursor' do
+describe "setting up Cursor's turn-end hook" do
   include SlopbouncerDSL
 
   HOOKS = '.cursor/hooks.json'
@@ -106,12 +106,12 @@ describe 'setting up Cursor' do
 
   def follow_up(**input)
     weakened_work
-    install('cursor')
+    install('cursor', '--turn-end')
     run_stop_hook_from(HOOKS, { 'status' => 'completed', 'loop_count' => 0 }.merge(input.transform_keys(&:to_s)))
   end
 
   it 'writes the hook into a project with no hooks yet, in the form Cursor reads' do
-    assert_equal 0, install('cursor').status
+    assert_equal 0, install('cursor', '--turn-end').status
     assert_equal 1, JSON.parse(file(HOOKS))['version']
     assert_equal 1, stop_hooks_in(HOOKS).size
   end
@@ -120,7 +120,7 @@ describe 'setting up Cursor' do
     have_file HOOKS, JSON.generate('version' => 1,
       'hooks' => { 'afterFileEdit' => [{ 'command' => '.cursor/hooks/format.sh' }], 'stop' => [{ 'command' => './audit.sh', 'loop_limit' => 10 }] })
 
-    install('cursor')
+    install('cursor', '--turn-end')
 
     assert_equal [{ 'command' => '.cursor/hooks/format.sh' }], JSON.parse(file(HOOKS)).dig('hooks', 'afterFileEdit')
     assert_equal 2, stop_hooks_in(HOOKS).size
@@ -128,9 +128,9 @@ describe 'setting up Cursor' do
   end
 
   it 'changes nothing when it is already set up' do
-    install('cursor')
+    install('cursor', '--turn-end')
     once = file(HOOKS)
-    install('cursor')
+    install('cursor', '--turn-end')
 
     assert_equal once, file(HOOKS)
   end
@@ -153,13 +153,13 @@ describe 'setting up Cursor' do
 
   it 'sends nothing when nothing was weakened' do
     given "describe 'Basket' do\nend\n"
-    install('cursor')
+    install('cursor', '--turn-end')
 
     assert_empty run_stop_hook_from(HOOKS, 'status' => 'completed', 'loop_count' => 0).output
   end
 
   it 'has no per-person hooks file in the project to offer' do
-    assert_equal 2, install('cursor', '--local').status
+    assert_equal 2, install('cursor', '--turn-end', '--local').status
     refute file_exists?(HOOKS)
   end
 end
@@ -167,7 +167,7 @@ end
 # Gemini CLI keeps hooks in .gemini/settings.json. Its AfterAgent hook answers
 # on standard output: denying the response, with a reason that Gemini gives
 # the agent as a new prompt.
-describe 'setting up Gemini CLI' do
+describe "setting up Gemini CLI's turn-end hook" do
   include SlopbouncerDSL
 
   GEMINI = '.gemini/settings.json'
@@ -175,12 +175,12 @@ describe 'setting up Gemini CLI' do
   def denial(**input)
     given "describe 'Basket' do\n  it 'adds up' do\n    assert_equal 5, total\n    assert_equal 2, size\n  end\nend\n"
     edit_without_committing "describe 'Basket' do\n  it 'adds up' do\n    assert_equal 5, total\n  end\nend\n"
-    install('gemini')
+    install('gemini', '--turn-end')
     run_stop_hook_from(GEMINI, { 'stop_hook_active' => false }.merge(input.transform_keys(&:to_s)))
   end
 
   it 'writes the hook into a project with no settings yet' do
-    assert_equal 0, install('gemini').status
+    assert_equal 0, install('gemini', '--turn-end').status
     assert_equal 1, stop_hooks_in(GEMINI).size
   end
 
@@ -188,7 +188,7 @@ describe 'setting up Gemini CLI' do
     have_file GEMINI, JSON.generate('theme' => 'dark',
       'hooks' => { 'AfterAgent' => [{ 'hooks' => [{ 'type' => 'command', 'command' => 'notify done' }] }] })
 
-    install('gemini')
+    install('gemini', '--turn-end')
 
     assert_equal 'dark', JSON.parse(file(GEMINI))['theme']
     assert_equal 2, stop_hooks_in(GEMINI).size
@@ -196,9 +196,9 @@ describe 'setting up Gemini CLI' do
   end
 
   it 'changes nothing when it is already set up' do
-    install('gemini')
+    install('gemini', '--turn-end')
     once = file(GEMINI)
-    install('gemini')
+    install('gemini', '--turn-end')
 
     assert_equal once, file(GEMINI)
   end
@@ -221,7 +221,7 @@ describe 'setting up Gemini CLI' do
   end
 
   it 'has no per-person settings file in the project to offer' do
-    assert_equal 2, install('gemini', '--local').status
+    assert_equal 2, install('gemini', '--turn-end', '--local').status
   end
 end
 
@@ -239,7 +239,7 @@ end
 # Codex keeps a project's hooks in .codex/hooks.json. Its Stop hook answers on
 # standard output with JSON: a decision to block, whose reason Codex gives the
 # agent as a new prompt. Codex runs a new hook only once a person has trusted it.
-describe 'setting up Codex' do
+describe "setting up Codex's turn-end hook" do
   include SlopbouncerDSL
 
   CODEX = '.codex/hooks.json'
@@ -247,17 +247,17 @@ describe 'setting up Codex' do
   def continuation(**input)
     given "describe 'Basket' do\n  it 'adds up' do\n    assert_equal 5, total\n    assert_equal 2, size\n  end\nend\n"
     edit_without_committing "describe 'Basket' do\n  it 'adds up' do\n    assert_equal 5, total\n  end\nend\n"
-    install('codex')
+    install('codex', '--turn-end')
     run_stop_hook_from(CODEX, { 'stop_hook_active' => false }.merge(input.transform_keys(&:to_s)))
   end
 
   it 'writes the hook into a project with no hooks yet' do
-    assert_equal 0, install('codex').status
+    assert_equal 0, install('codex', '--turn-end').status
     assert_equal 1, stop_hooks_in(CODEX).size
   end
 
   it 'says where in Codex to trust the new hook, since Codex skips it until then' do
-    assert_includes install('codex').output, '/hooks'
+    assert_includes install('codex', '--turn-end').output, '/hooks'
   end
 
   it 'keeps the hooks a project already has' do
@@ -265,7 +265,7 @@ describe 'setting up Codex' do
       'hooks' => { 'Stop'       => [{ 'hooks' => [{ 'type' => 'command', 'command' => 'notify done' }] }],
                    'PreToolUse' => [{ 'matcher' => 'Bash', 'hooks' => [{ 'type' => 'command', 'command' => 'true' }] }] })
 
-    install('codex')
+    install('codex', '--turn-end')
     hooks = JSON.parse(file(CODEX))
 
     assert_equal 'ours', hooks['description']
@@ -275,9 +275,9 @@ describe 'setting up Codex' do
   end
 
   it 'changes nothing when it is already set up' do
-    install('codex')
+    install('codex', '--turn-end')
     once = file(CODEX)
-    install('codex')
+    install('codex', '--turn-end')
 
     assert_equal once, file(CODEX)
   end
@@ -301,7 +301,7 @@ describe 'setting up Codex' do
 
   it 'says nothing at all when nothing was weakened' do
     given "describe 'Basket' do\nend\n"
-    install('codex')
+    install('codex', '--turn-end')
 
     answer = run_stop_hook_from(CODEX)
 
@@ -309,6 +309,6 @@ describe 'setting up Codex' do
   end
 
   it 'has no per-person hooks file in the project to offer' do
-    assert_equal 2, install('codex', '--local').status
+    assert_equal 2, install('codex', '--turn-end', '--local').status
   end
 end

@@ -2,8 +2,15 @@
 
 What changed in each version of Slopbouncer.
 
-## Unreleased
+## 0.4.0 - 2026-11-17
 
+- Slopbouncer checks commits. `slopbouncer install` sets up git's `commit-msg` hook, wherever git runs hooks from, `.git/hooks` or `core.hooksPath`. A `commit-msg` hook the repository already has gets one line, after its first.
+- The hook reads only the test files as staged. A commit that weakens an existing test is stopped, with a line for each finding and the "Test changes:" lines to add to the message. A message that names each flagged test with a reason lets it through.
+- Once a message has explained a finding, it is remembered in `.git/slopbouncer/explained.json`, so the same change committed again goes through quietly. A change to the assertions declared equivalent is asked about every time.
+- Each commit the hook checks is logged in `.git/slopbouncer/log.jsonl`. `slopbouncer stats` counts the commits checked, stopped, explained, already explained and not checked; `--json` prints the counts as JSON.
+- When the hook cannot run, it says the commit was not checked and lets it through.
+- `slopbouncer install claude-code` sets up the commit hook and adds rules to `.claude/settings.json` that stop Claude Code committing with `--no-verify` or `-n`. Naming Cursor, Gemini CLI or Codex sets up the commit hook.
+- The turn-end hooks are still there, and off unless asked for: `slopbouncer install claude-code --turn-end`.
 - Two tests with the same name in one file are told apart. Before, a change anywhere in such a file reported the first test's assertions as removed.
 - A test that was only reformatted is not flagged. Assertions are compared by what they parse to, so quote style, white space and line breaks, parentheses round arguments, a block's braces against `do` and `end`, and a trailing comma no longer count as a change.
 - At a terminal, more than 30 findings are shown as a count of each rule in each file. `--all` lists every finding. Piped output and `--json` are complete as before.

@@ -5,11 +5,11 @@ require_relative 'lib/slopbouncer/version'
 Gem::Specification.new do |spec|
   spec.name = 'slopbouncer'
   spec.version = Slopbouncer::VERSION
-  spec.summary = 'A stop hook for coding agents that catches weakened tests'
-  spec.description = 'When a coding agent is about to finish and has weakened an existing test, Slopbouncer sends ' \
-                     'it back once to put the test back or say which behaviour changed. The same check runs as a ' \
-                     'plain command in a pipeline, comparing each test before and after a change without running ' \
-                     'any code.'
+  spec.summary = 'A commit hook that catches weakened tests'
+  spec.description = 'When a commit weakens an existing test, Slopbouncer stops it until the commit message says ' \
+                     'which behaviour changed and why. The same check runs as a plain command in a pipeline, and ' \
+                     'as an optional turn-end hook for coding agents, comparing each test before and after a ' \
+                     'change without running any code.'
   spec.authors = ['Kipple Pty Ltd']
   spec.homepage = 'https://github.com/mainline-dev/slopbouncer'
   spec.license = 'MIT'

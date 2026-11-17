@@ -8,15 +8,22 @@ module Slopbouncer
   module Git
     Changed = Struct.new(:before_path, :after_path, keyword_init: true)
 
+    # The files as staged for the next commit, in place of a commit.
+    STAGED = :staged
+    # What a repository with no commits yet is compared with.
+    EMPTY_TREE = '4b825dc642cb6eb9a060e54bf8d69288fbee4904'
+
     NOT_A_REPOSITORY = 'Not a git repository. Run it from the root of the repository you want checked.'
 
-    # The files changed between two commits, or between a commit and the
-    # working tree when no second commit is given. A file that was added has
-    # no before path, and one that was deleted has no after path.
+    # The files changed between two commits, between a commit and the working
+    # tree when no second commit is given, or between a commit and what is
+    # staged. A file that was added has no before path, and one that was
+    # deleted has no after path.
     def self.changed(base, head = nil)
       raise Error, NOT_A_REPOSITORY unless repository?
 
-      run('diff', '--name-status', '-M', *[base, head].compact).lines.map do |line|
+      range = head == STAGED ? ['--cached', base] : [base, head].compact
+      run('diff', '--name-status', '-M', *range).lines.map do |line|
         status, first, second = line.chomp.split("\t")
         case status[0]
         when 'A' then Changed.new(after_path: first)
@@ -27,9 +34,26 @@ module Slopbouncer
       end
     end
 
-    # What a file holds at a commit, or in the working tree when none is given.
+    # What a file holds at a commit, as staged, or in the working tree when no
+    # commit is given.
     def self.show(revision, path)
+      return run('show', ":#{path}") if revision == STAGED
+
       revision ? run('show', "#{revision}:#{path}") : File.read(File.join(root, path))
+    end
+
+    # The commit a staged change is compared with: HEAD, or nothing at all
+    # before the first commit.
+    def self.staged_base
+      Open3.capture3('git', 'rev-parse', '--verify', '-q', 'HEAD').last.success? ? 'HEAD' : EMPTY_TREE
+    end
+
+    # Where git runs a hook from, as the repository is set up: its own hooks
+    # directory, or wherever core.hooksPath points.
+    def self.hook_path(name)
+      raise Error, NOT_A_REPOSITORY unless repository?
+
+      run('rev-parse', '--git-path', "hooks/#{name}").strip
     end
 
     def self.root
@@ -49,7 +73,10 @@ module Slopbouncer
     # Every file in the repository at a commit, or in the working tree, new
     # files included, when no commit is given.
     def self.files(revision)
-      listed = revision ? run('ls-tree', '-r', '--name-only', '--full-name', revision) : run('ls-files', '--cached', '--others', '--exclude-standard', '--full-name')
+      listed = if revision == STAGED then run('ls-files', '--cached', '--full-name')
+               elsif revision then run('ls-tree', '-r', '--name-only', '--full-name', revision)
+               else run('ls-files', '--cached', '--others', '--exclude-standard', '--full-name')
+               end
       listed.lines.map(&:chomp)
     end
 

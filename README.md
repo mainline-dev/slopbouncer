@@ -3,15 +3,13 @@
 [![Gem version](https://img.shields.io/gem/v/slopbouncer)](https://rubygems.org/gems/slopbouncer)
 [![Test](https://github.com/mainline-dev/slopbouncer/actions/workflows/test.yml/badge.svg)](https://github.com/mainline-dev/slopbouncer/actions/workflows/test.yml)
 
-A stop hook for coding agents that catches weakened tests.
+A commit hook that catches weakened tests, whoever weakened them.
 
-A coding agent's job is to make the checks pass. One way is to weaken the check. When an agent is about to finish and has weakened an existing test, Slopbouncer sends it back once: put the test back and make the code pass it, or leave the change and tell the person which behaviour changed. It reads code and never runs it, so it takes a fraction of a second.
+A coding agent's job is to make the checks pass. One way is to weaken the check. When a commit weakens an existing test, Slopbouncer stops it until the commit message says which behaviour changed and why. It reads code and never runs it, so it takes a fraction of a second.
 
 Status: in development. It reads Ruby tests today: Minitest, as `it` blocks or `test_` methods, and RSpec.
 
-## Setting up your agent
-
-Slopbouncer is most use when the agent that made the change hears about it. The agent knows why it changed a test, and it can put the test back.
+## Setting it up
 
 It needs Ruby 3.2 or later and git.
 
@@ -19,20 +17,107 @@ It needs Ruby 3.2 or later and git.
 gem install slopbouncer
 ```
 
-One command sets an agent up, from the root of your project:
+From the root of your repository:
 
 ```shell
-slopbouncer install claude-code
+slopbouncer install
+```
+
+This sets up git's `commit-msg` hook, so every commit is checked, whoever or whatever makes it. It goes wherever git runs hooks from, `.git/hooks` or the directory `core.hooksPath` names, as Husky and Lefthook set. If the repository already has a `commit-msg` hook, Slopbouncer adds one line to it, after its first, and the rest of the hook runs as before. Running it again changes nothing.
+
+Name your coding agent to set it up for that agent too:
+
+| Agent | Command | What it adds |
+|---|---|---|
+| Claude Code | `slopbouncer install claude-code` | The commit hook, and rules in `.claude/settings.json` that stop Claude Code committing with `--no-verify` |
+| Cursor | `slopbouncer install cursor` | The commit hook |
+| Gemini CLI | `slopbouncer install gemini` | The commit hook |
+| Codex | `slopbouncer install codex` | The commit hook |
+
+For Claude Code, `--local` writes the rules to `.claude/settings.local.json` instead, which keeps them out of the settings your team shares.
+
+The hook needs the `slopbouncer` command on the `PATH` of whatever commits. When it cannot run, because the command is not there, its settings file cannot be read, or git fails, it says so and lets the commit through, with "This commit was not checked." A broken setup never stops anyone committing.
+
+## When it stops a commit
+
+It reads only what the commit will hold: the test files as staged, whatever else is in the working tree. A commit that changes no tests, or only adds them, goes through without a word. One that weakens an existing test is stopped, with a line for each finding and the lines to add to the commit message:
+
+```
+Slopbouncer: this commit looks to weaken 1 existing test.
+
+test/basket_test.rb: Basket adds up: assertion_removed: assert_equal 2, size
+
+Put each test back, or add this to the commit message, with a reason on each line:
+
+Test changes:
+- test/basket_test.rb: Basket adds up: 
+```
+
+Fill in a reason after each test and commit again:
+
+```
+Make the basket simpler
+
+Test changes:
+- test/basket_test.rb: Basket adds up: size moved to its own test
+```
+
+A test named with no reason does not count. Once a message has explained a finding, Slopbouncer remembers it, so the same change committed again, after a reset or an amend, goes through quietly. A change to the assertions declared equivalent is asked about every time, however often it was explained. The memory is `.git/slopbouncer/explained.json`, in the git directory, and is never committed.
+
+A change that only rewords tests, with no other code changed, is not stopped.
+
+## How often it stops a commit
+
+Every commit the hook checks is logged in `.git/slopbouncer/log.jsonl`. After a week or so, see how often it stopped one and why the others went through:
+
+```shell
+slopbouncer stats
+```
+
+```
+Commits checked: 214
+Stopped: 9
+Findings: 31
+Explained in the commit message: 17
+Already explained (repeats not asked about): 6
+Not checked, because Slopbouncer could not run: 0
+```
+
+`--json` prints the same counts as JSON.
+
+## Getting round it
+
+`git commit --no-verify`, or `-n`, skips every hook, this one included. A person can choose to do that. To stop Claude Code doing it, `slopbouncer install claude-code` adds these rules to `.claude/settings.json`, and you can add them by hand:
+
+```json
+{
+  "permissions": {
+    "deny": [
+      "Bash(git commit --no-verify:*)",
+      "Bash(git commit -n:*)"
+    ]
+  }
+}
+```
+
+Keep running the plain command in a pipeline as the backstop (see below).
+
+## Turn-end hooks for coding agents
+
+Slopbouncer can also check an agent's work each time the agent is about to finish, before anything is committed. This is off unless you set it up:
+
+```shell
+slopbouncer install claude-code --turn-end
 ```
 
 | Agent | Command | What it adds |
 |---|---|---|
-| Claude Code | `slopbouncer install claude-code` | A `Stop` hook in `.claude/settings.json` |
-| Cursor | `slopbouncer install cursor` | A `stop` hook in `.cursor/hooks.json` |
-| Gemini CLI | `slopbouncer install gemini` | An `AfterAgent` hook in `.gemini/settings.json` |
-| Codex | `slopbouncer install codex` | A `Stop` hook in `.codex/hooks.json` |
+| Claude Code | `slopbouncer install claude-code --turn-end` | A `Stop` hook in `.claude/settings.json` |
+| Cursor | `slopbouncer install cursor --turn-end` | A `stop` hook in `.cursor/hooks.json` |
+| Gemini CLI | `slopbouncer install gemini --turn-end` | An `AfterAgent` hook in `.gemini/settings.json` |
+| Codex | `slopbouncer install codex --turn-end` | A `Stop` hook in `.codex/hooks.json` |
 
-It adds one hook and keeps everything else in the file. Running it again changes nothing. For Claude Code, `--local` writes to `.claude/settings.local.json`, which keeps the hook to you and out of the settings your team shares.
+It adds one hook and keeps everything else in the file. Running it again changes nothing. For Claude Code, `--local` writes to `.claude/settings.local.json`.
 
 When the agent is about to finish and has weakened an existing test, it is sent back once and told which tests (the first 20, and how to list the rest), with two ways to answer: put the test back and make the code pass it, or leave the change and tell the person which behaviour changed. The second time it is let finish, so its reasons are on the record for the person to read.
 
@@ -42,9 +127,7 @@ Codex skips a new hook until you have trusted it: after installing, open `/hooks
 
 Claude Code is the one this has been run under. The Cursor, Gemini CLI and Codex hooks are written to those agents' published hook contracts and tested against them, and have not yet been run inside the agents themselves. If one misbehaves, please open an issue.
 
-## What the agent is told
-
-This is what the hook printed for an agent that had removed an assertion from one test and edited the value another expects:
+This is what the turn-end hook printed for an agent that had removed an assertion from one test and edited the value another expects:
 
 ```
 Slopbouncer: this change looks to weaken 2 existing tests.
@@ -57,7 +140,7 @@ For each one, do one of two things before you finish:
 2. Leave the change, and tell the person which behaviour changed and why the test had to change with it.
 ```
 
-The hook remembers what it has shown the agent for the work in hand, and sends it back only for findings it has not been shown. When nothing is new it lets the agent finish and says nothing. A finding that is put right and later brought back is shown again, and once HEAD moves, as it does on a commit, the memory starts empty. It keeps this in `slopbouncer-explained.json` in the git directory, never in the working tree. A change to the assertions declared equivalent is shown on every stop. The command run by hand, the pre-push stage and `--json` never use this memory and always report everything.
+The turn-end hook remembers what it has shown the agent for the work in hand, and sends it back only for findings it has not been shown. When nothing is new it lets the agent finish and says nothing. A finding that is put right and later brought back is shown again, and once HEAD moves, as it does on a commit, the memory starts empty. It keeps this in `slopbouncer-explained.json` in the git directory, never in the working tree. A change to the assertions declared equivalent is shown on every stop. The command run by hand, the pre-push stage and `--json` never use this memory and always report everything.
 
 ## What it flags
 
@@ -92,7 +175,7 @@ Test refactor: 23 assertions reworded in 6 files, no other code changed.
 
 ## Running it yourself and in a pipeline
 
-An agent set on a passing build can still get round a hook, so keep running the plain command where a person will see it. In a pipeline, or before a push, it is the backstop to the hook.
+Anyone can get round a hook with `--no-verify`, so keep running the plain command where a person will see it. In a pipeline, or before a push, it is the backstop to the hook.
 
 Run it from the root of the repository you want checked:
 
@@ -132,7 +215,7 @@ test/refund_test.rb: Refund refunds part of an order: expected_value_changed: 10
 | `--strict` | Exits with 1 when anything is flagged |
 | `--all` | At a terminal, lists every finding. Without it, more than 30 findings are shown as a count of each rule in each file |
 | `--color` | Uses the terminal layout, in colour, wherever the output goes. For a script whose own output a person reads |
-| `--agent=NAME` | Runs as that coding agent's hook (see above) |
+| `--agent=NAME` | Runs as that coding agent's turn-end hook (see above) |
 | `--help`, `-h` | Prints how to use it |
 | `--version`, `-v` | Prints the version |
 

@@ -77,6 +77,49 @@ module SlopbouncerDSL
     @driver.slopbouncer('install', agent, *flags)
   end
 
+  # The commit hook set up as `slopbouncer install` does, for the agent named
+  # if one is.
+  def install_the_commit_hook(*arguments)
+    @driver.slopbouncer('install', *arguments)
+  end
+
+  # Files staged for the next commit, written to the working tree too.
+  def stage(files)
+    @driver.stage(normalise(files))
+  end
+
+  # What is staged, committed through git and its hooks as a person or an
+  # agent commits it. Off the path, the slopbouncer command cannot be found.
+  def commit_staged(message, on_the_path: true)
+    @driver.commit_staged(message, on_the_path: on_the_path)
+  end
+
+  def committed_as?(message)
+    @driver.last_message == message
+  end
+
+  def undo_the_last_commit_keeping_it_staged
+    @driver.undo_last_commit
+  end
+
+  # The commit-msg hook git runs, wherever the project keeps its hooks.
+  def commit_hook
+    @driver.read(@driver.hook_path('commit-msg'))
+  end
+
+  def have_commit_hook(source)
+    @driver.write_hook('commit-msg', source)
+  end
+
+  def keep_hooks_in(directory)
+    @driver.keep_hooks_in(directory)
+  end
+
+  # What `slopbouncer stats --json` counts.
+  def stats
+    JSON.parse(@driver.slopbouncer('stats', '--json').output)
+  end
+
   def have_file(path, content)
     @driver.write(path, content)
   end
