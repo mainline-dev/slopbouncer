@@ -1,45 +1,72 @@
-Slopbouncer: a static check that flags tests which got weaker.
+Slopbouncer: a static check that catches tests which got weaker.
 
 Purpose
 Coding agents make checks pass. One way is to weaken the test.
-Slopbouncer is a stop hook: when an agent is about to finish and has
-weakened an existing test, it is sent back once to put the test back
-or say which behaviour changed. Behind the hook, the same check runs
-as a plain command in a pipeline and reports the tests a change made
-weaker, so a person can decide whether that was intended. Mutation
-testing is the slow, thorough check behind both.
+Slopbouncer is a commit hook. A commit that weakens an existing test
+is stopped until its message says which behaviour changed and why,
+whoever made it: a person, or an agent working for one. The reasons
+then sit in the history beside the change. The same check runs as a
+plain command in a pipeline, as the backstop to the hook, and reports
+the tests a change made weaker so a person can decide whether that
+was intended. A coding agent can also be checked each time it is
+about to finish, with a turn-end hook, which is off unless set up.
+Mutation testing is the slow, thorough check behind all of them.
 
 Principles
 - Static analysis only. It reads code and never runs it.
-- Diff-aware. It compares each test before and after the change.
+- Diff-aware. It compares each test before and after the change. At
+  commit time the change is what is staged, whatever else is in the
+  working tree.
 - Tests changing alongside code is normal: that is what test-driven
   development looks like. Adding tests is never flagged.
-- It flags for review. It does not block a merge by default.
+- A weakened test can be the right change. The commit hook asks for
+  the reason and lets the commit through once it is given. The
+  pipeline command flags for review, and fails a build only with
+  --strict.
+- It asks once. A finding a commit message has explained is
+  remembered, and the same change committed again goes through
+  quietly. A change to the assertions declared equivalent is asked
+  about every time, since it changes what Slopbouncer will flag.
+- A broken setup never stops a commit. When the hook cannot run, it
+  says the commit was not checked, lets it through and logs it.
 - It is honest about its limit: it catches tests that are visibly
   weaker. A test that looks thorough and checks nothing needs
   mutation testing.
 
 How it works
-1. Ask git which files changed between two commits. Keep test files.
-2. Fetch the old and new contents of each (git show base:path,
-   git show head:path).
+1. Ask git which files changed: between two commits, from a commit to
+   the working tree, or, in the commit hook, from HEAD to what is
+   staged. Keep test files.
+2. Fetch the old and new contents of each (git show base:path, and
+   git show head:path, or git show :path for what is staged).
 3. Parse both into syntax trees.
-4. Reduce each tree to a table of tests: name, assertion count,
-   expected values, skip markers.
-5. Compare the two tables by test name and report differences.
+4. Reduce each tree to a table of tests: name, assertions, expected
+   values, subjects and skip markers.
+5. Compare the two tables by test name, and by body for a test that
+   was renamed or moved, and report differences.
+6. In the commit hook, drop reworded assertions, the findings already
+   explained, and those the message's "Test changes:" section names
+   with a reason. Stop the commit if any are left, and log the run
+   either way.
 
-Rules, first version
-- Assertion removed from an existing test.
-- Expected value edited in an existing test.
-- Assertion count down while the test still exists.
-- Test deleted.
-- Skip or pending marker added.
-- Existing test with zero assertions (basic version; point users to
-  their linter's own rule as well).
+Rules
+- assertion_removed: an assertion is gone from a test that still
+  exists.
+- expected_value_changed: the value an assertion expects was edited.
+- subject_changed: the thing an assertion checks was edited.
+- assertion_changed: an argument was edited in an assertion it cannot
+  read sides into, such as a project's own helper.
+- test_deleted: a test, or its whole file, was deleted.
+- skip_added: a test was marked to be skipped or pending.
+- no_assertions: a test the change touched asserts nothing.
+- equivalents_changed: the assertions declared equivalent in
+  .slopbouncer.yml changed.
+- helper_changed: a method defined in the tests changed, and tests
+  assert through it. Reported once, with how many tests depend on it.
 
 Rules, later
 - New test that would pass against the previous commit's code. This
-  needs a test run, so it is an optional pipeline step, not part of
+  needs a test run, so it is an optional pipeline step, kept out of
   the static check.
 - Scenario or feature files changed by anyone other than their owner.
 - Red-before-green record: read a coding agent's run log and report
@@ -47,20 +74,37 @@ Rules, later
 - Rows removed from table-driven or parameterised tests.
 
 Known awkward cases
-- Renamed tests: match on similar bodies when names differ; use git's
-  rename detection for moved files.
-- Assertions inside helpers: let a project list its own helper names
-  that count as assertions.
-- Legitimate removals: a feature deleted along with its tests. This is
-  why the default is to flag, not block.
+- Renamed tests: matched on their bodies when only the name or the
+  file changed. A test renamed and edited in one change reads as one
+  test deleted and another added.
+- Assertions inside helpers: a project lists its own helper names
+  that count as assertions in .slopbouncer.yml, and a changed helper
+  is reported once as helper_changed.
+- Legitimate removals: a feature deleted along with its tests. The
+  commit hook lets these through once the message gives the reason,
+  and the pipeline command flags them for review.
+- git commit --no-verify, or -n, skips every hook. A person may
+  choose to. For Claude Code, install adds rules that deny both. For
+  every agent, the pipeline command is the backstop.
+- The hook needs the slopbouncer command on the PATH of whatever
+  commits, which for a desktop git client or an agent's sandbox may
+  differ from the terminal's. Without it the commit goes through,
+  marked as not checked.
 
-Shape of the first version
-- Ruby first, so it can run on Mainline's history. Each added language
-  is a short list of what counts as a test and an assertion.
-- Interface: a command line. `slopbouncer main..HEAD` prints findings
-  and exits non-zero only with a --strict flag.
-- A stop hook for coding agents: `slopbouncer install` sets one up for
-  Claude Code, Cursor, Gemini CLI or Codex.
+Where it stands, at 0.4.0
+- Ruby, so it could run on Mainline's history: Minitest, as it blocks
+  or test_ methods, and RSpec. Each added language is a short list of
+  what counts as a test and an assertion.
+- A commit hook: `slopbouncer install` sets up git's commit-msg hook
+  wherever core.hooksPath points, adding one line to a hook the
+  project already has. `slopbouncer install claude-code` also denies
+  Claude Code --no-verify.
+- A command line: `slopbouncer main..HEAD` prints findings and exits
+  non-zero only with --strict.
+- `slopbouncer stats` counts the commits the hook checked and
+  stopped, and why the others went through.
+- Turn-end hooks for Claude Code, Cursor, Gemini CLI and Codex, set
+  up with `slopbouncer install AGENT --turn-end`.
 - No GitHub app, no report format and no second language yet.
 
 Later stages
@@ -69,8 +113,17 @@ Later stages
 - A GitHub Action, then a GitHub app that comments on pull requests.
 
 First experiment
-Run it across Mainline's own commit history. Record what it flags and
-how many flags are false alarms. Write up the result.
+Run across the 706 commits in Mainline's history that touch a test,
+it flagged 210. In a sample of those, every finding was a real
+change to a test and every one looked intended. The README reports
+this.
+
+Next experiment
+With the commit hook in a project, `slopbouncer stats` gives the
+same measure going forward: how often a commit is stopped, how often
+the reason is given in the message, and how often a repeat goes
+through quietly. Run it in Mainline for a few weeks and write up the
+result.
 
 Prior art
 - Linters already flag empty or skipped tests in one language at a
@@ -89,7 +142,6 @@ Repository
 
 Working method
 One scenario at a time. Write the acceptance scenarios first, for
-example "an assertion is removed from an existing test, so it is
-flagged" and "a new test is added with new code, so nothing is
-flagged". Get them failing before writing code.
-
+example "a commit removes an assertion from an existing test, so it
+is stopped" and "a commit adds a test with new code, so it goes
+through". Get them failing before writing code.
