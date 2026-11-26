@@ -19,7 +19,7 @@ module Slopbouncer
 
     def self.call(message_path)
       message = File.read(message_path)
-      findings = Slopbouncer.check_staged.reject(&:reworded)
+      findings = Slopbouncer.check_staged
       remembered, unknown = findings.partition { |finding| CommitMemory.known?(finding) }
       explained, unexplained = unknown.partition { |finding| explains?(message, finding) }
       CommitMemory.remember(explained)
@@ -49,12 +49,15 @@ module Slopbouncer
       after.take_while { |line| line.start_with?('- ') }
     end
 
+    # An assertion swapped for another kind is reported as removed, so a
+    # commit stopped for one is told how to say the two make the same check.
     def self.stopped(findings)
+      declare = "\nIf these make the same check, declare them under equivalents in #{CONFIG}.\n" if findings.any?(&:swapped)
       <<~MESSAGE
         Slopbouncer: this commit looks to weaken #{findings.size} existing #{findings.size == 1 ? 'test' : 'tests'}.
 
         #{Slopbouncer.report(findings)}
-
+        #{declare}
         Put each test back, or add this to the commit message, with a reason on each line:
 
         #{SECTION}

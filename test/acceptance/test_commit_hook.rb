@@ -22,6 +22,16 @@ describe 'a commit that changes tests' do
     RUBY
   end
 
+  def basket_spec(expectation)
+    <<~RUBY
+      RSpec.describe Basket do
+        it 'adds up' do
+          #{expectation}
+        end
+      end
+    RUBY
+  end
+
   def as_it_was
     basket(['assert_equal 5, total', 'assert_equal 2, size'])
   end
@@ -67,6 +77,32 @@ describe 'a commit that changes tests' do
     refute committed_as?('Make the basket simpler')
     assert_includes stopped.error, "#{the_test_file}: Basket adds up: assertion_removed: assert_equal 2, size"
     assert_includes stopped.error, "Test changes:\n- #{the_test_file}: Basket adds up: "
+    refute_includes stopped.error, '.slopbouncer.yml'
+  end
+
+  it 'is stopped when it swaps an assertion for another kind, though it changes only a test' do
+    stage basket(['assert true', 'assert_equal 2, size'])
+
+    stopped = commit_staged('Tidy the basket test')
+
+    assert_equal 1, stopped.status
+    assert_includes stopped.error, "#{the_test_file}: Basket adds up: assertion_removed: assert_equal 5, total"
+  end
+
+  it 'is told, when stopped for a swap, where to declare two assertions equivalent' do
+    stage basket(['assert true', 'assert_equal 2, size'])
+
+    assert_includes commit_staged('Tidy the basket test').error, 'under equivalents in .slopbouncer.yml'
+  end
+
+  it 'is stopped when it swaps a matcher for another kind, though it changes only a spec' do
+    given 'spec/basket_spec.rb' => basket_spec('expect(total).to eq(5)')
+    stage 'spec/basket_spec.rb' => basket_spec('expect(total).to be_truthy')
+
+    stopped = commit_staged('Tidy the basket spec')
+
+    assert_equal 1, stopped.status
+    assert_includes stopped.error, 'spec/basket_spec.rb: Basket adds up: assertion_removed: expect(total).to eq(5)'
   end
 
   it 'goes through once its message says why, for each test it weakens' do

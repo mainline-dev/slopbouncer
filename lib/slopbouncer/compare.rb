@@ -6,9 +6,9 @@ module Slopbouncer
   # tell a stronger assertion from a weaker one, so an assertion swapped for
   # another kind is reported as removed, for a person to judge.
   module Compare
-    # reworded: an assertion removed from a test that gained as many as it
-    # lost, so it may only have been written another way.
-    Finding = Struct.new(:file, :test, :rule, :detail, :before, :after, :reworded, keyword_init: true)
+    # swapped: an assertion removed from a test that gained another in its
+    # place. Slopbouncer cannot tell whether the two make the same check.
+    Finding = Struct.new(:file, :test, :rule, :detail, :before, :after, :swapped, keyword_init: true)
     Result = Struct.new(:findings, :gone, :fresh, keyword_init: true)
 
     # A reworded test is the same test: one that has gone is taken to be a
@@ -116,19 +116,17 @@ module Slopbouncer
         finding.call(EDITED.fetch(edit.sides[edited_place(assertion, edit, equivalents)], 'assertion_changed'),
           detail: edit.source, before: before, after: after)
       end
-      mark_reworded(found, gained, was, now)
+      mark_swapped(found, gained)
       found << finding.call('skip_added', detail: 'marked to be skipped') if now.skipped && !was.skipped
       found << finding.call('no_assertions', detail: 'asserts nothing') if asserts_nothing?(now) && was.form != now.form
       found
     end
 
-    # The assertions a test lost are marked reworded when it gained at least as
-    # many as it lost, and has as many in all as before or more.
-    def self.mark_reworded(found, gained, was, now)
+    # The assertions a test lost are marked swapped, one for each assertion
+    # it gained that no edit accounts for.
+    def self.mark_swapped(found, gained)
       removed = found.select { |finding| finding.rule == 'assertion_removed' }
-      return unless gained.size >= removed.size && now.assertions.size >= was.assertions.size
-
-      removed.each { |finding| finding.reworded = true }
+      removed.first(gained.size).each { |finding| finding.swapped = true }
     end
 
     # Two assertions make the same check when they parse the same, or when the
@@ -164,6 +162,6 @@ module Slopbouncer
       differing.first if differing.size == 1
     end
     private_class_method :same_name, :pair, :without, :reworded, :rewritten?, :most_alike, :one_edit?, :likeness, :weaker,
-      :asserts_nothing?, :edited_value, :edited_place, :same_check?, :equivalent?, :mark_reworded
+      :asserts_nothing?, :edited_value, :edited_place, :same_check?, :equivalent?, :mark_swapped
   end
 end

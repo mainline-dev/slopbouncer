@@ -44,10 +44,9 @@ How it works
    values, subjects and skip markers.
 5. Compare the two tables by test name, and by body for a test that
    was renamed or moved, and report differences.
-6. In the commit hook, drop reworded assertions, the findings already
-   explained, and those the message's "Test changes:" section names
-   with a reason. Stop the commit if any are left, and log the run
-   either way.
+6. In the commit hook, drop the findings already explained and those
+   the message's "Test changes:" section names with a reason. Stop the
+   commit if any are left, and log the run either way.
 
 Rules
 - assertion_removed: an assertion is gone from a test that still

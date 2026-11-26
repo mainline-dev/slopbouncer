@@ -64,7 +64,7 @@ Test changes:
 
 A test named with no reason does not count. Once a message has explained a finding, Slopbouncer remembers it, so the same change committed again, after a reset or an amend, goes through quietly. A change to the assertions declared equivalent is asked about every time, however often it was explained. The memory is `.git/slopbouncer/explained.json`, in the git directory, and is never committed.
 
-A change that only rewords tests, with no other code changed, is not stopped.
+An assertion swapped for another kind, such as `assert_equal 5, total` for `assert true`, is reported as removed, and the commit is stopped like any other, whether or not it changes anything besides tests. When a commit is stopped for a swap, the message adds one line: "If these make the same check, declare them under equivalents in .slopbouncer.yml." See [Moving tests from one assertion to another](#moving-tests-from-one-assertion-to-another).
 
 ## How often it stops a commit
 
@@ -163,15 +163,25 @@ The turn-end hook remembers what it has shown the agent for the work in hand, an
 - A test that was reworded, moved to another file, or both, with its checks unchanged.
 - Files that are not tests.
 
-## A change that only rewords tests
+## Moving tests from one assertion to another
 
-When a change touches nothing but tests, their directories and `.slopbouncer.yml`, an assertion removed from a test that gained as many as it lost, and has as many in all as before or more, is taken to be reworded. At a terminal and in an agent's hook those are one line:
+Slopbouncer cannot tell whether two different assertions make the same check, so one swapped for another is reported as `assertion_removed`, at commit time, at the end of an agent's turn and in the plain command. A change that touches only tests is read the same way as any other.
+
+When you move tests to a helper that makes the same check, declare the pair equivalent in the same commit:
+
+```yaml
+equivalents:
+  - [assert_selector, assert_shown]
+```
+
+A test that swaps one for the other with the same arguments is then not flagged, however many files the change covers. The declaration is flagged, once, as `equivalents_changed`, so the commit goes through with one reason:
 
 ```
-Test refactor: 23 assertions reworded in 6 files, no other code changed.
-```
+Assert through assert_shown
 
-`--all` lists them, and piped output and `--json` always do. Everything else is still reported in full, among them a deleted test, a test that asserts nothing, a test with fewer assertions than before, `expected_value_changed`, `subject_changed` and `equivalents_changed`. An agent is not sent back for the line alone. As soon as the same change touches a file outside the tests, every finding is reported as usual.
+Test changes:
+- .slopbouncer.yml: equivalent assertions: assert_shown wraps assert_selector
+```
 
 ## Running it yourself and in a pipeline
 

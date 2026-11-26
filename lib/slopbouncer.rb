@@ -57,10 +57,8 @@ module Slopbouncer
       file = changed.after_path || changed.before_path
       [file, Compare.call(file, before, after, equivalents: equivalents)]
     end
-    findings = results.flat_map { |_file, result| result.findings } + deleted(results) +
-               equivalents_changed(changes, base, head) + helpers_changed(changes, base, head, helpers)
-    findings.each { |finding| finding.reworded = nil } unless tests_only?(changes)
-    findings
+    results.flat_map { |_file, result| result.findings } + deleted(results) +
+      equivalents_changed(changes, base, head) + helpers_changed(changes, base, head, helpers)
   end
 
   # A method the tests define whose body changed, and that tests assert
@@ -104,22 +102,6 @@ module Slopbouncer
 
   def self.in_tests?(path)
     path.match?(TEST_FILE) || path.match?(TEST_DIRECTORY)
-  end
-
-  # A change touches only the tests when every file it changed is a test, is
-  # in a test directory, or is the settings file that says how tests are read.
-  def self.tests_only?(changes)
-    changes.all? do |changed|
-      [changed.before_path, changed.after_path].compact.all? { |path| in_tests?(path) || path == CONFIG }
-    end
-  end
-
-  # One line for the assertions a change that only touches tests rewrote.
-  def self.test_refactor(reworded)
-    count = reworded.size
-    files = reworded.map(&:file).uniq.size
-    "Test refactor: #{count} #{count == 1 ? 'assertion' : 'assertions'} reworded in #{files} #{files == 1 ? 'file' : 'files'}, " \
-      'no other code changed.'
   end
 
   # Declaring assertions equivalent quiets Slopbouncer about them, so a
@@ -266,9 +248,7 @@ module Slopbouncer
     told = hook_input(input)
     return 0 if agent.stopped_before?(told)
 
-    # A rewording in a change that only touches tests is not worth sending
-    # the agent back for.
-    findings = Dir.chdir(working_directory(told)) { Explained.unseen(check(target)) }.reject(&:reworded)
+    findings = Dir.chdir(working_directory(told)) { Explained.unseen(check(target)) }
     return 0 if findings.empty?
 
     output, error, status = agent.block(to_the_agent(findings, target))
@@ -318,5 +298,5 @@ module Slopbouncer
       "#{finding.file}: #{finding.test}: #{finding.rule}: #{what}"
     }.join("\n")
   end
-  private_class_method :findings_between, :deleted, :helpers_changed, :changed_helpers, :dependants_of, :in_tests?, :tests_only?, :equivalents_changed, :declared, :settings, :said, :help, :printed, :install, :stats, :stop_hook, :working_directory, :hook_input, :to_the_agent
+  private_class_method :findings_between, :deleted, :helpers_changed, :changed_helpers, :dependants_of, :in_tests?, :equivalents_changed, :declared, :settings, :said, :help, :printed, :install, :stats, :stop_hook, :working_directory, :hook_input, :to_the_agent
 end
