@@ -2,6 +2,13 @@
 
 What changed in each version of Slopbouncer.
 
+## 0.5.0 - 2026-11-27
+
+- The allowance for a change that only rewords tests is gone. In 0.4.0, when a change touched nothing but tests, an assertion swapped one for one for another kind was taken to be reworded: the commit hook let the commit through, the turn-end hook let the agent finish, and a terminal showed one line, "Test refactor: 23 assertions reworded in 6 files, no other code changed." So `assert_equal 5, total` changed to `assert true`, committed with only the test file, was not stopped. Slopbouncer cannot tell whether two different assertions make the same check, and a commit that weakens a test often changes nothing else, so every swap is now reported as `assertion_removed`, wherever the change is read.
+- A swap is quiet only when the two assertions are declared under `equivalents` in `.slopbouncer.yml` and their arguments are the same. Declaring them is flagged as `equivalents_changed`, so a real refactor, such as every `assert_selector` moved to a helper that wraps it, goes through with that one reason in the commit message.
+- A commit stopped for a swap is told: "If these make the same check, declare them under equivalents in .slopbouncer.yml."
+- In `--json`, the finding for a swapped assertion carries `"swapped": true`. The `reworded` key is gone.
+
 ## 0.4.0 - 2026-11-17
 
 - Slopbouncer checks commits. `slopbouncer install` sets up git's `commit-msg` hook, wherever git runs hooks from, `.git/hooks` or `core.hooksPath`. A `commit-msg` hook the repository already has gets one line, after its first.

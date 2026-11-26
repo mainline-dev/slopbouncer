@@ -90,7 +90,7 @@ Known awkward cases
   differ from the terminal's. Without it the commit goes through,
   marked as not checked.
 
-Where it stands, at 0.4.0
+Where it stands, at 0.5.0
 - Ruby, so it could run on Mainline's history: Minitest, as it blocks
   or test_ methods, and RSpec. Each added language is a short list of
   what counts as a test and an assertion.
