@@ -10,8 +10,16 @@ describe 'a commit that changes tests' do
   include SlopbouncerDSL
 
   def basket(adds_up, priced = 'assert_equal 9, price')
-    "describe 'Basket' do\n  it 'adds up' do\n#{adds_up.map { |line| "    #{line}\n" }.join}  end\n" \
-      "  it 'is priced' do\n    #{priced}\n  end\nend\n"
+    <<~RUBY
+      describe 'Basket' do
+        it 'adds up' do
+          #{adds_up.join("\n    ")}
+        end
+        it 'is priced' do
+          #{priced}
+        end
+      end
+    RUBY
   end
 
   def as_it_was
