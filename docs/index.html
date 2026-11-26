@@ -3,11 +3,11 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Slopbouncer: a stop hook for coding agents that catches weakened tests</title>
-<meta name="description" content="A stop hook for coding agents that catches weakened tests. When an agent is about to finish and has weakened an existing test, Slopbouncer sends it back once.">
+<title>Slopbouncer: a commit hook that catches weakened Ruby tests</title>
+<meta name="description" content="A commit hook that catches weakened Ruby tests, whoever weakened them. A commit that weakens an existing test is stopped until its message says which behaviour changed and why.">
 <link rel="canonical" href="https://slopbouncer.com/">
-<meta property="og:title" content="Slopbouncer: a stop hook for coding agents that catches weakened tests">
-<meta property="og:description" content="A stop hook for coding agents that catches weakened tests.">
+<meta property="og:title" content="Slopbouncer: a commit hook that catches weakened Ruby tests">
+<meta property="og:description" content="A commit hook that catches weakened Ruby tests, whoever weakened them.">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://slopbouncer.com/">
 <style>
@@ -40,41 +40,49 @@
 </head>
 <body>
 <main>
-  <div class="eyebrow">A stop hook for coding agents</div>
-  <h1>Slopbouncer sends a coding agent back when it weakens a test.</h1>
-  <p class="lead">A coding agent's job is to make the checks pass. One way is to weaken the check. When an agent is about to finish and has weakened an existing test, Slopbouncer sends it back once: put the test back and make the code pass it, or leave the change and tell the person which behaviour changed.</p>
+  <div class="eyebrow">A commit hook for Ruby tests</div>
+  <h1>Slopbouncer stops a commit that weakens a test until its message says why.</h1>
+  <p class="lead">A coding agent's job is to make the checks pass. One way is to weaken the check. When a commit weakens an existing test, Slopbouncer stops it until the commit message says which behaviour changed and why, whoever made the commit: a person, or an agent working for one.</p>
   <p>It reads code and never runs it, so it takes a fraction of a second.</p>
 
   <div class="actions">
     <a class="btn" href="https://github.com/mainline-dev/slopbouncer">View on GitHub</a>
-    <span class="status">Status: in development. Reads Ruby tests first.</span>
+    <span class="status">Status: in development. Reads Ruby tests: Minitest and RSpec.</span>
   </div>
 
-  <h2>Setting up your agent</h2>
+  <h2>Setting it up</h2>
 <pre><span class="d">$</span> gem install slopbouncer
-<span class="d">$</span> slopbouncer install claude-code</pre>
-  <p>It needs Ruby 3.2 or later and git. Slopbouncer is most use when the agent that made the change hears about it. The agent knows why it changed a test, and it can put the test back. One command sets an agent up:</p>
+<span class="d">$</span> slopbouncer install</pre>
+  <p>It needs Ruby 3.2 or later and git. This sets up git's <code>commit-msg</code> hook, so every commit is checked, whoever or whatever makes it. Name your coding agent to set it up for that agent too:</p>
   <ul>
     <li>Claude Code <code>slopbouncer install claude-code</code></li>
     <li>Cursor <code>slopbouncer install cursor</code></li>
     <li>Gemini CLI <code>slopbouncer install gemini</code></li>
     <li>Codex <code>slopbouncer install codex</code></li>
   </ul>
-  <p>Claude Code is the one it has been run under so far. The Cursor, Gemini CLI and Codex hooks are written to those agents' published hook contracts and have not yet been run inside the agents themselves.</p>
+  <p>For Claude Code this also adds rules that stop it committing with <code>--no-verify</code>. When the hook cannot run, it says the commit was not checked and lets it through.</p>
 
-  <h2>What the agent is told</h2>
-<pre>Slopbouncer: this change looks to weaken 2 existing tests.
+  <h2>When it stops a commit</h2>
+  <p>It reads only what the commit will hold: the test files as staged. A commit that changes no tests, or only adds them, goes through without a word. One that weakens an existing test is stopped, with a line for each finding and the lines to add to the commit message:</p>
+<pre>Slopbouncer: this commit looks to weaken 1 existing test.
 
-test/checkout_test.rb: Checkout lets a guest pay: assertion_removed: assert_equal 'paid', order.status
-test/refund_test.rb: Refund refunds part of an order: expected_value_changed: 100 → 90
+test/basket_test.rb: Basket adds up: assertion_removed: assert_equal 2, size
 
-For each one, do one of two things before you finish:
-1. Put the test back as it was, and make the code pass it.
-2. Leave the change, and tell the person which behaviour changed and why the test had to change with it.</pre>
+Put each test back, or add this to the commit message, with a reason on each line:
+
+Test changes:
+- test/basket_test.rb: Basket adds up: </pre>
+  <p>Fill in a reason after each test and commit again:</p>
+<pre>Make the basket simpler
+
+Test changes:
+- test/basket_test.rb: Basket adds up: size moved to its own test</pre>
+  <p>The reason then sits in the history beside the change. Once a message has explained a finding, Slopbouncer remembers it, so the same change committed again goes through quietly.</p>
 
   <h2>What it flags</h2>
   <ul>
     <li>An assertion removed from an existing test</li>
+    <li>An assertion swapped for another kind <span>(unless you have declared the two equivalent)</span></li>
     <li>An expected value edited</li>
     <li>A test deleted, skipped or marked pending</li>
     <li>A test left with no assertions at all</li>
@@ -87,8 +95,22 @@ For each one, do one of two things before you finish:
     <li>Renamed or moved tests whose checks are unchanged</li>
   </ul>
 
+  <h2>Turn-end hooks for coding agents</h2>
+  <p>Slopbouncer can also check an agent's work each time the agent is about to finish, before anything is committed. This is off unless you set it up:</p>
+<pre><span class="d">$</span> slopbouncer install claude-code --turn-end</pre>
+  <p>When the agent is about to finish and has weakened an existing test, it is sent back once and told which tests, with two ways to answer:</p>
+<pre>Slopbouncer: this change looks to weaken 2 existing tests.
+
+test/checkout_test.rb: Checkout lets a guest pay: assertion_removed: assert_equal 'paid', order.status
+test/refund_test.rb: Refund refunds part of an order: expected_value_changed: 100 → 90
+
+For each one, do one of two things before you finish:
+1. Put the test back as it was, and make the code pass it.
+2. Leave the change, and tell the person which behaviour changed and why the test had to change with it.</pre>
+  <p>The same option works for Cursor, Gemini CLI and Codex. Claude Code is the one it has been run under so far. The Cursor, Gemini CLI and Codex hooks are written to those agents' published hook contracts and have not yet been run inside the agents themselves.</p>
+
   <h2>Running it yourself and in a pipeline</h2>
-  <p>An agent set on a passing build can still get round a hook, so keep running the plain command where a person will see it. In a pipeline, or before a push, it is the backstop to the hook.</p>
+  <p>Anyone can get round a hook with <code>--no-verify</code>, so keep running the plain command where a person will see it. In a pipeline, or before a push, it is the backstop to the hook.</p>
 <pre><span class="d">$ slopbouncer main..HEAD</span>
 
 <b>test/basket_test.rb</b>
@@ -107,7 +129,7 @@ For each one, do one of two things before you finish:
 
   <h2>Its limits</h2>
   <p>Slopbouncer catches tests that are visibly weaker. A test that looks thorough and checks nothing needs mutation testing, which is slower and runs the code. Use both: Slopbouncer on every change, mutation testing behind it.</p>
-  <p>It flags changes for a person to review. It does not block a merge unless you ask it to.</p>
+  <p>It cannot see intent. A test changed on purpose, because the behaviour changed, is flagged the same way as one weakened to get a build to pass. The commit hook asks for the reason and lets the commit through once it is given. The plain command flags for review and fails a build only with <code>--strict</code>.</p>
 
   <footer>
     Slopbouncer is open source, from the makers of <a href="https://mainline.dev">Mainline</a>. © 2026 Kipple Pty Ltd.
