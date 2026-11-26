@@ -151,6 +151,16 @@ describe 'a commit that changes tests' do
     assert_equal 1, commit_staged('Make the basket simpler').status
   end
 
+  it 'reads its settings as staged, so assertions declared equivalent only in the working tree quiet nothing' do
+    edit_without_committing '.slopbouncer.yml' => "equivalents:\n  - [assert_equal, refute_equal]\n"
+    stage basket(['refute_equal 5, total', 'assert_equal 2, size'])
+
+    stopped = commit_staged('Tidy the basket test')
+
+    assert_equal 1, stopped.status
+    assert_includes stopped.error, 'assertion_removed: assert_equal 5, total'
+  end
+
   it 'always asks about a change to the assertions declared equivalent, however often it was explained' do
     stage '.slopbouncer.yml' => "equivalents:\n  - [assert_equal, assert_same]\n"
     commit_staged("Declare equivalents\n\nTest changes:\n- .slopbouncer.yml: equivalent assertions: they compare the same here\n")

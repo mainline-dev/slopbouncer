@@ -40,7 +40,7 @@ The hook needs the `slopbouncer` command on the `PATH` of whatever commits. When
 
 ## When it stops a commit
 
-It reads only what the commit will hold: the test files as staged, whatever else is in the working tree. A commit that changes no tests, or only adds them, goes through without a word. One that weakens an existing test is stopped, with a line for each finding and the lines to add to the commit message:
+It reads only what the commit will hold: the test files and `.slopbouncer.yml` as staged, whatever else is in the working tree. A commit that changes no tests, or only adds them, goes through without a word. One that weakens an existing test is stopped, with a line for each finding and the lines to add to the commit message:
 
 ```
 Slopbouncer: this commit looks to weaken 1 existing test.

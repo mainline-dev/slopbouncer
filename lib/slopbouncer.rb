@@ -46,6 +46,7 @@ module Slopbouncer
   end
 
   def self.findings_between(base, head)
+    settings = settings(head)
     helpers = settings.fetch('assertions', [])
     equivalents = settings.fetch('equivalents', [])
     changes = Git.changed(base, head)
@@ -136,8 +137,14 @@ module Slopbouncer
     end
   end
 
-  def self.settings
-    File.exist?(CONFIG) ? YAML.safe_load_file(CONFIG) || {} : {}
+  # The project's settings. At commit time they are read as staged, like the
+  # tests: a settings file left in the working tree and out of the commit
+  # would otherwise quiet a finding with no record of it.
+  def self.settings(head)
+    text = if head == Git::STAGED then (Git.show(head, CONFIG) if Git.files(head).include?(CONFIG))
+           elsif File.exist?(CONFIG) then File.read(CONFIG)
+           end
+    text ? YAML.safe_load(text) || {} : {}
   rescue Psych::Exception => e
     raise Error, "#{CONFIG} could not be read: #{e.message}"
   end
