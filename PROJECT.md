@@ -77,6 +77,30 @@ Rules, later
 - Red-before-green record: read a coding agent's run log and report
   whether a failing run of the new test came before a passing one.
 - Rows removed from table-driven or parameterised tests.
+- A stub added so an assertion checks the stub instead of the code:
+  allow(prices).to receive(:for).and_return(5) before expect(total).
+- A let, fixture or setup value changed so an unchanged assertion
+  passes against different data.
+- A rescue added round an assertion, so its failure is swallowed.
+
+Noticed in the 0.6.0 work, not done
+- The website, docs/index.html, still says a finding explained once
+  goes through quietly when committed again. It needs the 0.6.0
+  wording before the release.
+- Given one commit rather than a range, the command reads no commit
+  messages, so committed reasons in that span are not shown as
+  explained.
+- A "Test changes:" line naming a test the change does not report
+  reads as a line naming only the file, so it explains the deleted
+  tests in that file.
+- A test file that did not parse before a change and parses after it
+  is still reported as unreadable, so fixing a broken file needs a
+  reason.
+- A commit-msg hook with no #! line is left alone by install, like a
+  hook in another language. Check whether git runs such a hook with
+  sh; if so, install could add its line.
+- At a terminal, explained findings are listed as plain lines after
+  the layout, not laid out by file.
 
 Known awkward cases
 - Renamed tests: matched on their bodies when only the name or the
