@@ -92,18 +92,20 @@ module Slopbouncer
   # through, is reported once with how many tests depend on it. Slopbouncer
   # cannot judge such a change, so it asks for it to be looked at.
   def self.helpers_changed(changes, base, head, helpers)
+    read = nil
+    every_test = -> { read ||= tests_everywhere(head, helpers) }
     changes.select { |changed| changed.before_path && changed.after_path&.end_with?('.rb') && in_tests?(changed.after_path) }
-           .flat_map { |changed| changed_helpers(changed, base, head, helpers) }
+           .flat_map { |changed| changed_helpers(changed, base, head, helpers, every_test) }
   end
 
-  def self.changed_helpers(changed, base, head, helpers)
+  def self.changed_helpers(changed, base, head, helpers, every_test)
     was = RubyTests.methods_in(Git.show(base, changed.before_path))
     source = Git.show(head, changed.after_path)
     now = RubyTests.methods_in(source)
     altered = now.keys.select { |name| was.key?(name) && was[name] != now[name] }
     return [] if altered.empty?
 
-    tests = dependants_of(source, head, helpers)
+    tests = dependants_of(source, helpers, every_test)
     altered.filter_map do |name|
       count = tests.count { |test| test.assertions.any? { |assertion| assertion.names.include?(name) } }
       next if count.zero?
@@ -115,11 +117,14 @@ module Slopbouncer
   end
 
   # The tests that could call a helper: those in its own file when it holds
-  # tests, and otherwise those in every test file.
-  def self.dependants_of(source, head, helpers)
+  # tests, and otherwise those in every test file, read once however many
+  # helpers changed.
+  def self.dependants_of(source, helpers, every_test)
     own = RubyTests.in(source, helpers: helpers)
-    return own if own.any?
+    own.any? ? own : every_test.call
+  end
 
+  def self.tests_everywhere(head, helpers)
     Git.files(head).select { |file| file.match?(TEST_FILE) }.flat_map do |file|
       RubyTests.in(Git.show(head, file), helpers: helpers)
     rescue Errno::ENOENT
@@ -367,5 +372,5 @@ module Slopbouncer
       "#{finding.file}: #{finding.test}: #{finding.rule}: #{what}"
     }.join("\n")
   end
-  private_class_method :range, :explained, :unexplained_shown, :findings_between, :unreadable, :out_of_the_tests, :deleted, :helpers_changed, :changed_helpers, :dependants_of, :in_tests?, :equivalents_changed, :declared, :settings, :said, :help, :printed, :install, :stats, :stop_hook, :working_directory, :hook_input, :to_the_agent
+  private_class_method :range, :explained, :unexplained_shown, :findings_between, :unreadable, :out_of_the_tests, :deleted, :helpers_changed, :changed_helpers, :dependants_of, :tests_everywhere, :in_tests?, :equivalents_changed, :declared, :settings, :said, :help, :printed, :install, :stats, :stop_hook, :working_directory, :hook_input, :to_the_agent
 end
