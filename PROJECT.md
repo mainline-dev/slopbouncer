@@ -84,9 +84,6 @@ Rules, later
 - A rescue added round an assertion, so its failure is swallowed.
 
 Noticed in the 0.6.0 work, not done
-- The website, docs/index.html, still says a finding explained once
-  goes through quietly when committed again. It needs the 0.6.0
-  wording before the release.
 - Given one commit rather than a range, the command reads no commit
   messages, so committed reasons in that span are not shown as
   explained.

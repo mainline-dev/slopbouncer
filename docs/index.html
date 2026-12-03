@@ -60,7 +60,7 @@
     <li>Gemini CLI <code>slopbouncer install gemini</code></li>
     <li>Codex <code>slopbouncer install codex</code></li>
   </ul>
-  <p>For Claude Code this also adds rules that stop it committing with <code>--no-verify</code>. When the hook cannot run, it says the commit was not checked and lets it through.</p>
+  <p>For Claude Code this also adds rules that stop it skipping the hook with <code>--no-verify</code>, <code>-n</code> or <code>core.hooksPath</code>. When the hook cannot run, it says the commit was not checked and lets it through.</p>
 
   <h2>When it stops a commit</h2>
   <p>It reads only what the commit will hold: the test files as staged. A commit that changes no tests, or only adds them, goes through without a word. One that weakens an existing test is stopped, with a line for each finding and the lines to add to the commit message:</p>
@@ -77,7 +77,10 @@ Test changes:
 
 Test changes:
 - test/basket_test.rb: Basket adds up: size moved to its own test</pre>
-  <p>The reason then sits in the history beside the change. Once a message has explained a finding, Slopbouncer remembers it, so the same change committed again goes through quietly.</p>
+  <p>The reason then sits in the history beside the change, and it has to be in the commit that lands. If the same change is stopped again, after a reset or an amend, the lines come with the earlier reasons filled in, ready to paste.</p>
+  <p>A test file deleted whole needs one line, naming only the file:</p>
+<pre>Test changes:
+- test/till_test.rb: the till is its own gem now</pre>
 
   <h2>What it flags</h2>
   <ul>
@@ -85,6 +88,8 @@ Test changes:
     <li>An assertion swapped for another kind <span>(unless you have declared the two equivalent)</span></li>
     <li>An expected value edited</li>
     <li>A test deleted, skipped or marked pending</li>
+    <li>A test file moved out of the test directories, where its tests no longer run</li>
+    <li>A test file that no longer parses, so it cannot be checked</li>
     <li>A test left with no assertions at all</li>
   </ul>
 
@@ -110,7 +115,7 @@ For each one, do one of two things before you finish:
   <p>The same option works for Cursor, Gemini CLI and Codex. Claude Code is the one it has been run under so far. The Cursor, Gemini CLI and Codex hooks are written to those agents' published hook contracts and have not yet been run inside the agents themselves.</p>
 
   <h2>Running it yourself and in a pipeline</h2>
-  <p>Anyone can get round a hook with <code>--no-verify</code>, so keep running the plain command where a person will see it. In a pipeline, or before a push, it is the backstop to the hook.</p>
+  <p>Anyone can get round a hook with <code>--no-verify</code>, so keep running the plain command where a person will see it. In a pipeline, or before a push, it is the backstop to the hook. It reads only the commits on the branch, from where it left <code>main</code>, and keeps the hook's policy: a finding that a commit message in the range explains is listed with its reason.</p>
 <pre><span class="d">$ slopbouncer main..HEAD</span>
 
 <b>test/basket_test.rb</b>
@@ -129,7 +134,7 @@ For each one, do one of two things before you finish:
 
   <h2>Its limits</h2>
   <p>Slopbouncer catches tests that are visibly weaker. A test that looks thorough and checks nothing needs mutation testing, which is slower and runs the code. Use both: Slopbouncer on every change, mutation testing behind it.</p>
-  <p>It cannot see intent. A test changed on purpose, because the behaviour changed, is flagged the same way as one weakened to get a build to pass. The commit hook asks for the reason and lets the commit through once it is given. The plain command flags for review and fails a build only with <code>--strict</code>.</p>
+  <p>It cannot see intent. A test changed on purpose, because the behaviour changed, is flagged the same way as one weakened to get a build to pass. The commit hook asks for the reason and lets the commit through once it is given. The plain command reads the same reasons from the commit messages, and with <code>--strict</code> fails a build only on what none of them explains.</p>
 
   <footer>
     Slopbouncer is open source, from the makers of <a href="https://mainline.dev">Mainline</a>. © 2026 Kipple Pty Ltd.
