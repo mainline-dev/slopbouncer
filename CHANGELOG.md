@@ -8,6 +8,7 @@ What changed in each version of Slopbouncer.
 - A commit stopped for some of its findings no longer has the others remembered. Before, a first try that explained one test and a second that explained another went through, with neither message explaining both.
 - `slopbouncer stats` counts "Reason offered from memory" in place of "Already explained". In `--json` the key is `reason_offered_from_memory`. A memory file from an earlier version kept no reasons, so it has none to offer.
 - `slopbouncer install` adds its line only to a `commit-msg` hook run by `sh`, `bash`, `zsh` or `dash`. A hook in another language, or with no `#!` line, is left unchanged; install prints the line to add by hand and exits with 2. Before, it put a shell line into a Python or Node hook, which then failed on every commit.
+- A range reads the commits in it. `main..HEAD` and `main...HEAD` both compare the commit where the two last met, their merge base, with `HEAD`. Before, `main...HEAD` failed, and `main..HEAD` compared the two tips, so a branch behind `main` reported tests added on `main` since as deleted. Two histories with no commit in common are said to have none.
 
 ## 0.5.0 - 2026-11-27
 

@@ -171,6 +171,27 @@ module SlopbouncerDSL
     @driver.slopbouncer("#{@base}..HEAD", '--json', *flags)
   end
 
+  # Work goes on in a branch from here, as a person starts a feature.
+  def branch_off(name)
+    @driver.branch(name)
+  end
+
+  # A branch that shares no commit with the others.
+  def start_unrelated(name)
+    @driver.unrelated_branch(name)
+  end
+
+  # Later work goes onto this branch.
+  def back_on(name)
+    @driver.switch_to(name)
+  end
+
+  # What Slopbouncer flags in a range written as a person writes it, such
+  # as main..work or main...work: [test name, rule] pairs.
+  def flagged_in(range)
+    @driver.slopbouncer(range, '--json').findings.map { |finding| finding.values_at('test', 'rule') }
+  end
+
   # What the command prints when not asked for JSON.
   def plain_report
     @driver.slopbouncer("#{@base}..HEAD").output

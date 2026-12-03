@@ -33,10 +33,21 @@ module Slopbouncer
   # The findings for the commits in a range such as main..HEAD, or for
   # everything since one commit, committed or not, when given just that.
   def self.check(target)
-    base, head = target.split('..', 2)
-    raise Error, USAGE if base.to_s.empty? || (target.include?('..') && head.to_s.empty?)
+    findings_between(*range(target))
+  end
 
-    findings_between(base, head)
+  # What a target compares: one commit with the working tree, or, for a
+  # range written a..b or a...b, the commit where a and b last met with b.
+  # Either way it is the commits on b that a lacks, as git log reads a..b,
+  # so work done on a meanwhile is not taken for b undoing it.
+  def self.range(target)
+    raise Error, USAGE if target.empty?
+    return [target, nil] unless target.include?('..')
+
+    base, head = target.split(/\.{2,3}/, 2)
+    raise Error, USAGE if base.empty? || head.to_s.empty?
+
+    [Git.merge_base(base, head), head]
   end
 
   # The findings for what is staged for the next commit, as the commit hook
@@ -180,7 +191,8 @@ module Slopbouncer
       Slopbouncer flags tests that got weaker in a change. It reads the code and never runs it.
 
       Usage:
-        slopbouncer main..HEAD       the commits in a range
+        slopbouncer main..HEAD       the commits on HEAD that main lacks: from where they
+                                     last met to HEAD (main...HEAD means the same)
         slopbouncer HEAD             everything since one commit, committed or not
         slopbouncer install          set up the commit hook in this repository
         slopbouncer install AGENT    the commit hook, and for claude-code a rule denying --no-verify
@@ -305,5 +317,5 @@ module Slopbouncer
       "#{finding.file}: #{finding.test}: #{finding.rule}: #{what}"
     }.join("\n")
   end
-  private_class_method :findings_between, :deleted, :helpers_changed, :changed_helpers, :dependants_of, :in_tests?, :equivalents_changed, :declared, :settings, :said, :help, :printed, :install, :stats, :stop_hook, :working_directory, :hook_input, :to_the_agent
+  private_class_method :range, :findings_between, :deleted, :helpers_changed, :changed_helpers, :dependants_of, :in_tests?, :equivalents_changed, :declared, :settings, :said, :help, :printed, :install, :stats, :stop_hook, :working_directory, :hook_input, :to_the_agent
 end

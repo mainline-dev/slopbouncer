@@ -56,6 +56,17 @@ module Slopbouncer
       run('rev-parse', '--git-path', "hooks/#{name}").strip
     end
 
+    # The commit where two lines of work last met. Git says nothing when they
+    # never met, so that is said here.
+    def self.merge_base(first, second)
+      raise Error, NOT_A_REPOSITORY unless repository?
+
+      output, error, status = Open3.capture3('git', 'merge-base', first, second)
+      return output.strip if status.success?
+
+      raise Error, error.empty? ? "#{first} and #{second} have no commit in common." : error.lines.first.strip
+    end
+
     def self.root
       @root ||= run('rev-parse', '--show-toplevel').strip
     end

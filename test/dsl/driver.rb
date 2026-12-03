@@ -40,6 +40,21 @@ class Driver
     git('rev-parse', 'HEAD').strip
   end
 
+  # Starts a branch at HEAD and works on it.
+  def branch(name)
+    git('checkout', '-q', '-b', name)
+  end
+
+  # Starts a branch with no history in common with the rest.
+  def unrelated_branch(name)
+    git('checkout', '-q', '--orphan', name)
+    git('commit', '-q', '--allow-empty', '-m', 'unrelated')
+  end
+
+  def switch_to(name)
+    git('checkout', '-q', name)
+  end
+
   def move(from, to)
     FileUtils.mkdir_p(File.dirname(File.join(@dir, to)))
     git('mv', from, to)
