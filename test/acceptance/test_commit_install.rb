@@ -48,6 +48,20 @@ describe 'setting up the commit hook' do
     assert_equal 1, commit_hook.lines.count { |line| line.include?('slopbouncer commit-msg') }
   end
 
+  it 'leaves a commit-msg hook in another language as it was, and says the line to add by hand' do
+    python = "#!/usr/bin/env python3\nopen('ran-the-project-hook', 'w').close()\n"
+    have_commit_hook python
+
+    refused = install_the_commit_hook
+    stage 'lib/basket.rb' => "class Basket\nend\n"
+
+    assert_equal 2, refused.status
+    assert_includes refused.error, 'slopbouncer commit-msg "$1"'
+    assert_equal python, commit_hook
+    assert_equal 0, commit_staged('Add the basket').status
+    assert file_exists?('ran-the-project-hook')
+  end
+
   it 'sets up where the project keeps its hooks' do
     keep_hooks_in '.husky'
 

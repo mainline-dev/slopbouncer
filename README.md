@@ -23,7 +23,7 @@ From the root of your repository:
 slopbouncer install
 ```
 
-This sets up git's `commit-msg` hook, so every commit is checked, whoever or whatever makes it. It goes wherever git runs hooks from, `.git/hooks` or the directory `core.hooksPath` names, as Husky and Lefthook set. If the repository already has a `commit-msg` hook, Slopbouncer adds one line to it, after its first, and the rest of the hook runs as before. Running it again changes nothing.
+This sets up git's `commit-msg` hook, so every commit is checked, whoever or whatever makes it. It goes wherever git runs hooks from, `.git/hooks` or the directory `core.hooksPath` names, as Husky and Lefthook set. If the repository already has a `commit-msg` hook run by `sh`, `bash`, `zsh` or `dash`, Slopbouncer adds one line to it, after its first, and the rest of the hook runs as before. A hook in any other language, or with no `#!` line, is left as it is: install prints the shell line for you to have the hook run, with the message file as its argument, and exits with 2. Running it again changes nothing.
 
 Name your coding agent to set it up for that agent too:
 

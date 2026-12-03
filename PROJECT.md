@@ -97,9 +97,10 @@ Where it stands, at 0.5.0
   or test_ methods, and RSpec. Each added language is a short list of
   what counts as a test and an assertion.
 - A commit hook: `slopbouncer install` sets up git's commit-msg hook
-  wherever core.hooksPath points, adding one line to a hook the
-  project already has. `slopbouncer install claude-code` also denies
-  Claude Code --no-verify.
+  wherever core.hooksPath points, adding one line to a shell hook
+  the project already has. A hook in another language is left alone,
+  and install prints the line to add by hand. `slopbouncer install
+  claude-code` also denies Claude Code --no-verify.
 - A command line: `slopbouncer main..HEAD` prints findings and exits
   non-zero only with --strict.
 - `slopbouncer stats` counts the commits the hook checked and
