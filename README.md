@@ -183,6 +183,15 @@ equivalents:
   - [assert_selector, assert_shown]
 ```
 
+For RSpec, declare the matchers:
+
+```yaml
+equivalents:
+  - [have_selector, have_shown]
+```
+
+Then `expect(page).to have_selector('h1')` swapped for `expect(page).to have_shown('h1')` is not flagged. The expectation must stay about the same thing and keep its direction: `to` turned into `not_to` is flagged whatever is declared.
+
 A test that swaps one for the other with the same arguments is then not flagged, however many files the change covers. The declaration is flagged, once, as `equivalents_changed`, so the commit goes through with one reason:
 
 ```

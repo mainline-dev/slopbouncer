@@ -136,8 +136,19 @@ module Slopbouncer
       was.form == now.form || (equivalent?(was.method, now.method, equivalents) && was.forms == now.forms)
     end
 
+    # An RSpec expectation is named for its subject, direction and matcher,
+    # such as "expect to have_selector". A declared name matches the matcher
+    # when the subject and the direction are the same: declaring
+    # [have_selector, have_shown] never lets to become not_to.
     def self.equivalent?(one, other, equivalents)
-      one == other || equivalents.any? { |group| group.include?(one) && group.include?(other) }
+      *about, matcher = one.split
+      *also_about, other_matcher = other.split
+      one == other || declared?(one, other, equivalents) ||
+        (about.any? && about == also_about && declared?(matcher, other_matcher, equivalents))
+    end
+
+    def self.declared?(one, other, equivalents)
+      equivalents.any? { |group| group.include?(one) && group.include?(other) }
     end
 
     # A test with no assertions of its own still asserts when a hook in its
@@ -162,6 +173,6 @@ module Slopbouncer
       differing.first if differing.size == 1
     end
     private_class_method :same_name, :pair, :without, :reworded, :rewritten?, :most_alike, :one_edit?, :likeness, :weaker,
-      :asserts_nothing?, :edited_value, :edited_place, :same_check?, :equivalent?, :mark_swapped
+      :asserts_nothing?, :edited_value, :edited_place, :same_check?, :equivalent?, :declared?, :mark_swapped
   end
 end

@@ -31,6 +31,26 @@ describe 'assertions a project declares equivalent' do
     assert_equal [['assertion_changed', "'total'", "'subtotal'"]], findings.map { |finding| finding.values_at('rule', 'before', 'after') }
   end
 
+  def page_spec(expectation)
+    "RSpec.describe 'Checkout' do\n  it 'shows the heading' do\n    #{expectation}\n  end\nend\n"
+  end
+
+  it 'are not flagged when one RSpec matcher is swapped for the other, about the same thing' do
+    configure "equivalents:\n  - [have_selector, have_shown]\n"
+    given 'spec/checkout_spec.rb' => page_spec("expect(page).to have_selector('h1')")
+    change 'spec/checkout_spec.rb' => page_spec("expect(page).to have_shown('h1')")
+
+    assert_empty flagged
+  end
+
+  it 'are flagged when an RSpec expectation turns from to into not_to, whatever is declared' do
+    configure "equivalents:\n  - [have_selector, have_shown]\n"
+    given 'spec/checkout_spec.rb' => page_spec("expect(page).to have_selector('h1')")
+    change 'spec/checkout_spec.rb' => page_spec("expect(page).not_to have_shown('h1')")
+
+    refute_empty flagged
+  end
+
   # Declaring two assertions equivalent quiets Slopbouncer about them, so a
   # change to what is declared is shown in the same change it quiets.
   it 'are flagged as changed when what is declared changes, naming what was added and what was removed' do
