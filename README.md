@@ -279,6 +279,8 @@ assertions:
 
 A test that only calls helpers Slopbouncer has not been told about looks like a test with no assertions.
 
+The file is read as the change has it, like the tests: as staged at commit time, from the last commit of a range, and from the root of the working tree for work not yet committed, wherever in the repository the command runs. A settings file left uncommitted does not change what a range reports.
+
 When two assertions make the same check, as a framework's assertion and the helper you wrap round it might, declare them equivalent in the same file:
 
 ```yaml

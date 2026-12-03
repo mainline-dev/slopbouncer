@@ -14,6 +14,7 @@ What changed in each version of Slopbouncer.
 - A "Test changes:" line that names only a file, `- test/till_test.rb: the till is its own gem now`, explains every test deleted from that file, and nothing else. When every finding in a file is a deleted test, the commit hook offers that one line in place of one for each test.
 - `equivalents` work for RSpec. Declare the matchers, such as `[have_selector, have_shown]`, and `expect(page).to have_selector('h1')` swapped for `expect(page).to have_shown('h1')` is not flagged. The subject and the direction must stay the same, so `to` turned into `not_to` is still flagged. Before, a declared matcher name never matched an RSpec expectation.
 - A test file that does not parse, before or after the change, is reported once as `unreadable`, with the line where parsing stopped, and nothing else is said about it. Before, the part that parsed was compared as if it were the whole file, so a file cut short reported its missing assertions as removed, or missed what it could not see.
+- `.slopbouncer.yml` is read as the change has it. For a range it comes from the range's last commit, and for work not yet committed from the root of the repository, wherever the command is run. Before, it was read from the directory the command ran in, so a settings file left uncommitted changed what a range reported, and running from a subdirectory found no settings at all.
 
 ## 0.5.0 - 2026-11-27
 

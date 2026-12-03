@@ -72,8 +72,12 @@ module Slopbouncer
       raise Error, error.empty? ? "#{first} and #{second} have no commit in common." : error.lines.first.strip
     end
 
+    # The top of the working tree, for the directory the command is in now:
+    # a hook may change directory before it asks.
     def self.root
-      @root ||= run('rev-parse', '--show-toplevel').strip
+      raise Error, NOT_A_REPOSITORY unless repository?
+
+      (@roots ||= {})[Dir.pwd] ||= run('rev-parse', '--show-toplevel').strip
     end
 
     # Where git keeps its own files for this repository, outside the working
@@ -110,6 +114,6 @@ module Slopbouncer
 
       output
     end
-    private_class_method :repository?, :run, :root
+    private_class_method :repository?, :run
   end
 end

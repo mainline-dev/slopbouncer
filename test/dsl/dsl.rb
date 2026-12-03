@@ -48,6 +48,12 @@ module SlopbouncerDSL
     @driver.slopbouncer(@base, '--json').findings.map { |finding| finding.values_at('test', 'rule') }
   end
 
+  # The same, run from a directory inside the repository rather than its root.
+  def flagged_since_base_from(directory)
+    FileUtils.mkdir_p(File.join(@driver.root, directory))
+    @driver.slopbouncer(@base, '--json', from: File.join(@driver.root, directory)).findings.map { |finding| finding.values_at('test', 'rule') }
+  end
+
   # Slopbouncer run the way a coding agent's stop hook runs it: told on
   # standard input whether it has stopped the agent once already.
   def as_the_agents_stop_hook(stopped_before: false, input: nil, agent: nil)

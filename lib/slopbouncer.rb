@@ -17,7 +17,8 @@ require_relative 'slopbouncer/terminal_report'
 module Slopbouncer
   class Error < StandardError; end
 
-  # A project's own settings, in the directory the command is run from:
+  # A project's own settings, at the root of the repository, read as the
+  # change has them:
   #   assertions: the names of its helper methods that count as assertions.
   #   equivalents: groups of assertion names that make the same check.
   CONFIG = '.slopbouncer.yml'
@@ -182,12 +183,14 @@ module Slopbouncer
     end
   end
 
-  # The project's settings. At commit time they are read as staged, like the
-  # tests: a settings file left in the working tree and out of the commit
-  # would otherwise quiet a finding with no record of it.
+  # The project's settings, as the change has them, like the tests: staged at
+  # commit time, in the last commit of a range, and at the root of the working
+  # tree for work not yet committed, wherever the command runs. A settings file
+  # left out of what is checked would otherwise quiet a finding with no record
+  # of it.
   def self.settings(head)
-    text = if head == Git::STAGED then (Git.show(head, CONFIG) if Git.files(head).include?(CONFIG))
-           elsif File.exist?(CONFIG) then File.read(CONFIG)
+    text = if head then (Git.show(head, CONFIG) if Git.files(head).include?(CONFIG))
+           elsif File.exist?(File.join(Git.root, CONFIG)) then Git.show(nil, CONFIG)
            end
     text ? YAML.safe_load(text) || {} : {}
   rescue Psych::Exception => e
