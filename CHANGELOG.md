@@ -19,6 +19,7 @@ What changed in each version of Slopbouncer.
 - `expect_any_instance_of(Till).to receive(:charge)` counts as an expectation, so removing one is flagged as `assertion_removed`. Before, it was not counted at all.
 - The README no longer mentions a pre-push stage, which Slopbouncer does not have.
 - The scenarios run on Ruby 4.0 as well as 3.2, 3.3 and 3.4.
+- `slopbouncer install claude-code` denies more ways round the hook: `--no-verify` or `-n` later in a `git commit` command, as in `git commit -m "x" --no-verify`, and any git command naming `core.hooksPath`, as in `git -c core.hooksPath=/dev/null commit`. Before, only the flag straight after `git commit` was denied. The README says what the rules still miss, such as `git -C . commit -n`, and that the pipeline command is the backstop.
 
 ## 0.5.0 - 2026-11-27
 

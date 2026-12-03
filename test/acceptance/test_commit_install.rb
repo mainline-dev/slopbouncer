@@ -77,7 +77,8 @@ describe 'setting up the commit hook' do
     settings = JSON.parse(file(CLAUDE))
     weaken
 
-    assert_equal ['Bash(git commit --no-verify:*)', 'Bash(git commit -n:*)'], settings.dig('permissions', 'deny')
+    assert_equal ['Bash(git commit --no-verify:*)', 'Bash(git commit -n:*)', 'Bash(git commit * --no-verify*)',
+                  'Bash(git commit * -n*)', 'Bash(git *core.hooksPath*)'], settings.dig('permissions', 'deny')
     assert_nil settings.dig('hooks', 'Stop')
     assert_equal 1, commit_staged('Simpler').status
   end
@@ -88,7 +89,8 @@ describe 'setting up the commit hook' do
     install_the_commit_hook('claude-code')
     install_the_commit_hook('claude-code')
 
-    assert_equal ['Bash(rm -rf:*)', 'Bash(git commit -n:*)', 'Bash(git commit --no-verify:*)'],
+    assert_equal ['Bash(rm -rf:*)', 'Bash(git commit -n:*)', 'Bash(git commit --no-verify:*)', 'Bash(git commit * --no-verify*)',
+                  'Bash(git commit * -n*)', 'Bash(git *core.hooksPath*)'],
       JSON.parse(file(CLAUDE)).dig('permissions', 'deny')
   end
 

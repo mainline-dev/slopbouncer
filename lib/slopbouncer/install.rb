@@ -13,10 +13,15 @@ module Slopbouncer
     # the commit was not checked and lets it through.
     LINE = 'command -v slopbouncer >/dev/null 2>&1 && { slopbouncer commit-msg "$1" || exit 1; } || ' \
            'echo "Slopbouncer could not run: the slopbouncer command was not found. This commit was not checked." >&2'
-    # What Claude Code may not run, since --no-verify skips every hook.
     # The shells whose hooks Slopbouncer adds its line to.
     SHELLS = %w[sh bash zsh dash].freeze
-    DENY = ['Bash(git commit --no-verify:*)', 'Bash(git commit -n:*)'].freeze
+    # What Claude Code may not run, since --no-verify skips every hook and
+    # core.hooksPath can point git at no hooks: --no-verify or -n straight
+    # after git commit or later in it, and any git command naming
+    # core.hooksPath. A Bash rule matches the command as written, so another
+    # spelling, such as git -C . commit -n or -an, gets past them.
+    DENY = ['Bash(git commit --no-verify:*)', 'Bash(git commit -n:*)', 'Bash(git commit * --no-verify*)',
+            'Bash(git commit * -n*)', 'Bash(git *core.hooksPath*)'].freeze
 
     # Sets up the commit hook, and for Claude Code the rules that deny it
     # --no-verify. Says what it did, a line for each.

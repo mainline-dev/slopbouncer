@@ -96,20 +96,25 @@ Not checked, because Slopbouncer could not run: 0
 
 ## Getting round it
 
-`git commit --no-verify`, or `-n`, skips every hook, this one included. A person can choose to do that. To stop Claude Code doing it, `slopbouncer install claude-code` adds these rules to `.claude/settings.json`, and you can add them by hand:
+`git commit --no-verify`, or `-n`, skips every hook, this one included, and `git -c core.hooksPath=...` can point git at no hooks at all. A person can choose to do that. To stop Claude Code doing it, `slopbouncer install claude-code` adds these rules to `.claude/settings.json`, and you can add them by hand:
 
 ```json
 {
   "permissions": {
     "deny": [
       "Bash(git commit --no-verify:*)",
-      "Bash(git commit -n:*)"
+      "Bash(git commit -n:*)",
+      "Bash(git commit * --no-verify*)",
+      "Bash(git commit * -n*)",
+      "Bash(git *core.hooksPath*)"
     ]
   }
 }
 ```
 
-Keep running the plain command in a pipeline as the backstop (see below).
+They deny `--no-verify` or `-n` anywhere in a command that starts `git commit`, including inside a longer command joined with `&&` or `;`, and any git command that names `core.hooksPath`. Claude Code matches a rule against the command as written, so they do not catch every spelling: `git -C . commit -n`, a flag bundled as `-an`, git called by its full path or through `sh -c`. Claude Code's own documentation says such rules are not a security boundary. A commit message containing ` -n` is denied too, and can be reworded.
+
+So keep running the plain command in a pipeline as the backstop (see below). It reads every commit, however it was made.
 
 ## Turn-end hooks for coding agents
 

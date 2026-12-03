@@ -88,9 +88,12 @@ Known awkward cases
 - Legitimate removals: a feature deleted along with its tests. The
   commit hook lets these through once the message gives the reason,
   and the pipeline command flags them for review.
-- git commit --no-verify, or -n, skips every hook. A person may
-  choose to. For Claude Code, install adds rules that deny both. For
-  every agent, the pipeline command is the backstop.
+- git commit --no-verify, or -n, skips every hook, and git -c
+  core.hooksPath can point git at none. A person may choose to. For
+  Claude Code, install adds rules that deny these wherever they come
+  in a git commit command, but a Bash rule matches the command as
+  written, so git -C . commit -n or -an gets past it. For every agent,
+  the pipeline command is the backstop.
 - The hook needs the slopbouncer command on the PATH of whatever
   commits, which for a desktop git client or an agent's sandbox may
   differ from the terminal's. Without it the commit goes through,
