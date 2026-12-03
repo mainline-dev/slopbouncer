@@ -2,7 +2,7 @@
 
 What changed in each version of Slopbouncer.
 
-## 0.6.1 (unreleased)
+## 0.6.1 - 2026-12-04
 
 - One commit given alone, as in `slopbouncer origin/main`, is read from where the branch left it, as a range is. Before, it was compared with that commit as it is now, so tests added on `main` since the branch began were reported as deleted. The commit messages since then are read too, so a reason given in one of them explains its finding. Work not yet committed has no message.
 - A commit stopped for several weakened checks in one test asks for one "Test changes:" line for that test. Before, it printed the same line once for each check, though one line explained them all.
