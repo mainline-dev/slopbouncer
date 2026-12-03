@@ -15,7 +15,7 @@ module Slopbouncer
   # The commit hook reads the message being committed, and a range reads the
   # messages of every commit in it. Either way a finding is explained by a
   # line that names it and gives a reason.
-  module TestChanges
+  module ChangeReasons
     SECTION = 'Test changes:'
 
     # The reason given for each finding, in the same order, or nil for a

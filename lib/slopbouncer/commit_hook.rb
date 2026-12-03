@@ -2,12 +2,12 @@
 
 require_relative 'commit_log'
 require_relative 'commit_memory'
-require_relative 'test_changes'
+require_relative 'change_reasons'
 
 module Slopbouncer
   # Run as git's commit-msg hook. It reads the tests the commit changes, as
   # staged, and stops a commit that weakens one until the message says why,
-  # in a "Test changes:" section (see TestChanges).
+  # in a "Test changes:" section (see ChangeReasons).
   #
   # The reason has to be in the commit that lands. The reasons in a commit
   # that went through are remembered, so when the same change is stopped
@@ -17,7 +17,7 @@ module Slopbouncer
   module CommitHook
     def self.call(message_path)
       findings = Slopbouncer.check_staged
-      reasons = TestChanges.reasons([File.read(message_path)], findings)
+      reasons = ChangeReasons.reasons([File.read(message_path)], findings)
       unexplained = findings.zip(reasons).filter_map { |finding, reason| finding unless reason }
       offered = unexplained.map { |finding| CommitMemory.reason(finding) }
       CommitLog.record('checked' => true, 'findings' => findings.size, 'explained_in_message' => reasons.compact.size,
@@ -47,8 +47,8 @@ module Slopbouncer
         #{declare}
         Put each test back, or add this to the commit message, with a reason on each line:
 
-        #{TestChanges::SECTION}
-        #{TestChanges.lines(findings, offered).join("\n")}
+        #{ChangeReasons::SECTION}
+        #{ChangeReasons.lines(findings, offered).join("\n")}
       MESSAGE
     end
     private_class_method :stopped

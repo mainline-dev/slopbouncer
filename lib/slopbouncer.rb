@@ -58,7 +58,7 @@ module Slopbouncer
   def self.explained(target)
     base, head = range(target)
     findings = findings_between(base, head)
-    [findings, TestChanges.reasons(Git.messages(base, head || 'HEAD'), findings)]
+    [findings, ChangeReasons.reasons(Git.messages(base, head || 'HEAD'), findings)]
   end
 
   # The findings for what is staged for the next commit, as the commit hook
