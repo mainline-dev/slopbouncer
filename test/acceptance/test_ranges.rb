@@ -35,6 +35,15 @@ describe 'a range of commits' do
     assert_empty flagged_in('main...work')
   end
 
+  it 'reads one commit given alone from where the branch left it, saying nothing about tests added there since' do
+    change 'lib/basket.rb' => "class Basket\nend\n"
+    back_on 'main'
+    change 'test/test_till.rb' => "describe 'Till' do\n  it 'opens' do\n    assert till.open?\n  end\nend\n"
+    back_on 'work'
+
+    assert_empty flagged_in('main')
+  end
+
   it 'says so when the two sides have no commit in common, and stops' do
     start_unrelated 'elsewhere'
 

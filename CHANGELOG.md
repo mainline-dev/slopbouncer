@@ -2,6 +2,10 @@
 
 What changed in each version of Slopbouncer.
 
+## 0.6.1 (unreleased)
+
+- One commit given alone, as in `slopbouncer origin/main`, is read from where the branch left it, as a range is. Before, it was compared with that commit as it is now, so tests added on `main` since the branch began were reported as deleted. The commit messages since then are read too, so a reason given in one of them explains its finding. Work not yet committed has no message.
+
 ## 0.6.0 - 2026-12-04
 
 - The commit hook no longer lets a change through on the strength of an earlier commit. The reason has to be in the commit that lands. When a commit goes through, the reason given for each finding is remembered, and when the same change is stopped again, after a reset or an amend, the "Test changes:" lines it prints come with those reasons filled in, ready to paste.

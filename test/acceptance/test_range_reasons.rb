@@ -30,6 +30,17 @@ describe 'reasons given in the commits of a range' do
       a_test('is priced', 'assert_equal 9, price'))
   end
 
+it 'reads the reasons in the commits since one commit given alone, but not for work still uncommitted' do
+  change_saying explaining('Basket adds up: size has its own test'),
+    basket(a_test('adds up', 'assert_equal 5, total'), a_test('is priced', 'assert_equal 9, price'))
+
+  assert_equal 0, checked_strictly_since_base.status
+
+  edit_without_committing basket(a_test('adds up', 'assert_equal 5, total'))
+
+  assert_equal 1, checked_strictly_since_base.status
+end
+
   it 'passes --strict, showing each reason, when the commits explain everything' do
     change_saying explaining('Basket adds up: size has its own test'),
       basket(a_test('adds up', 'assert_equal 5, total'), a_test('is priced', 'assert_equal 9, price'))

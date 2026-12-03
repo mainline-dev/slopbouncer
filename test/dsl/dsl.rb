@@ -208,6 +208,12 @@ module SlopbouncerDSL
     @driver.slopbouncer("#{@base}..HEAD", '--strict')
   end
 
+  # The command given only the base, as for work some of it not yet
+  # committed, failing on anything flagged.
+  def checked_strictly_since_base
+    @driver.slopbouncer(@base, '--strict')
+  end
+
   # What Slopbouncer flags in the change: [test name, rule, reason] for
   # each, the reason nil where no commit gives one.
   def flagged_with_reasons

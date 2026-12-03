@@ -37,13 +37,14 @@ module Slopbouncer
     findings_between(*range(target))
   end
 
-  # What a target compares: one commit with the working tree, or, for a
-  # range written a..b or a...b, the commit where a and b last met with b.
-  # Either way it is the commits on b that a lacks, as git log reads a..b,
-  # so work done on a meanwhile is not taken for b undoing it.
+  # What a target compares: the commit where a and b last met with b, for a
+  # range written a..b or a...b, and for one commit a given alone, where it
+  # and HEAD last met with the working tree. Either way it is the work on
+  # one side that the other lacks, as git log reads a..b, so work done on a
+  # meanwhile is not taken for the other side undoing it.
   def self.range(target)
     raise Error, USAGE if target.empty?
-    return [target, nil] unless target.include?('..')
+    return [Git.merge_base(target, 'HEAD'), nil] unless target.include?('..')
 
     base, head = target.split(/\.{2,3}/, 2)
     raise Error, USAGE if base.empty? || head.to_s.empty?
@@ -52,12 +53,12 @@ module Slopbouncer
   end
 
   # The findings for a target, each with the reason the "Test changes:"
-  # section of a commit in the range gives it, or nil. Changes since one
-  # commit, not all of them committed, have no messages to read.
+  # section of a commit in the range gives it, or nil. Given one commit, the
+  # commits since it on HEAD are read; work not yet committed has no message.
   def self.explained(target)
     base, head = range(target)
     findings = findings_between(base, head)
-    [findings, TestChanges.reasons(head ? Git.messages(base, head) : [], findings)]
+    [findings, TestChanges.reasons(Git.messages(base, head || 'HEAD'), findings)]
   end
 
   # The findings for what is staged for the next commit, as the commit hook

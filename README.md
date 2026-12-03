@@ -217,7 +217,7 @@ Run it from the root of the repository you want checked:
 slopbouncer main..HEAD
 ```
 
-The argument is a range of commits, written `main..HEAD` or `main...HEAD`; both mean the same. Slopbouncer compares the commit where the two last met, their merge base, with the second, so it reads only the commits on `HEAD` that `main` lacks. Work merged to `main` since the branch began, such as a teammate's new test, is not taken for the branch deleting it. Give one commit instead, such as `HEAD` or `origin/main`, and it checks everything since then, committed or not. At a terminal it lays the findings out by file, with each rule in colour:
+The argument is a range of commits, written `main..HEAD` or `main...HEAD`; both mean the same. Slopbouncer compares the commit where the two last met, their merge base, with the second, so it reads only the commits on `HEAD` that `main` lacks. Work merged to `main` since the branch began, such as a teammate's new test, is not taken for the branch deleting it. Give one commit instead, such as `HEAD` or `origin/main`, and it checks everything since the branch left it, committed or not, from the same merge base. At a terminal it lays the findings out by file, with each rule in colour:
 
 ```
 test/basket_test.rb
@@ -249,7 +249,7 @@ The range command keeps the commit hook's policy. A finding is explained when th
 test/basket_test.rb: Basket adds up: assertion_removed: assert_equal 2, size: explained: size has its own test
 ```
 
-In `--json` an explained finding carries a `reason`. `--strict` fails only on what nothing explains. Given one commit instead of a range, there are no messages to read, and nothing is explained.
+In `--json` an explained finding carries a `reason`. `--strict` fails only on what nothing explains. Given one commit instead of a range, it reads the messages of the commits since then; work not yet committed has no message, so nothing in it is explained.
 
 | Option | What it does |
 |---|---|

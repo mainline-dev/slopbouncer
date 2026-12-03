@@ -84,9 +84,6 @@ Rules, later
 - A rescue added round an assertion, so its failure is swallowed.
 
 Noticed in the 0.6.0 work, not done
-- Given one commit rather than a range, the command reads no commit
-  messages, so committed reasons in that span are not shown as
-  explained.
 - A "Test changes:" line naming a test the change does not report
   reads as a line naming only the file, so it explains the deleted
   tests in that file.
