@@ -26,13 +26,17 @@ module Slopbouncer
     end
 
     # The lines to add to a message to explain the findings, each with the
-    # reason offered for it, if there is one. A file whose findings are all
-    # deleted tests gets one line, with a reason when they share one.
+    # reason offered for it, if there is one. A test gets one line however
+    # many of its checks are weakened, since one line explains them all. A
+    # file whose findings are all deleted tests gets one line, with a reason
+    # when they share one.
     def self.lines(findings, offered)
       findings.zip(offered).group_by { |finding, _reason| finding.file }.flat_map do |file, found|
         next "- #{file}: #{found.map(&:last).uniq.one? ? found.first.last : ''}" if found.all? { |finding, _reason| finding.rule == 'test_deleted' }
 
-        found.map { |finding, reason| "- #{file}: #{finding.test}: #{reason}" }
+        found.group_by { |finding, _reason| finding.test }.map do |test, about|
+          "- #{file}: #{test}: #{about.map(&:last).compact.first}"
+        end
       end
     end
 

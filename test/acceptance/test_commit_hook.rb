@@ -121,6 +121,14 @@ describe 'a commit that changes tests' do
     refute_includes stopped.error, 'Basket adds up'
   end
 
+it 'asks for one line for a test however many of its checks the commit weakens' do
+  stage basket([])
+
+  stopped = commit_staged('Make the basket simpler')
+
+  assert_equal 1, stopped.error.scan("- #{the_test_file}: Basket adds up: ").size
+end
+
   it 'counts a test named without a reason as not explained' do
     stage weaker
 
