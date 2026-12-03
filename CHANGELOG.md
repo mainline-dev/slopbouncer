@@ -18,6 +18,7 @@ What changed in each version of Slopbouncer.
 - When several helper files outside the tests change in one go, every test file is read once, where before it was read again for each helper file.
 - `expect_any_instance_of(Till).to receive(:charge)` counts as an expectation, so removing one is flagged as `assertion_removed`. Before, it was not counted at all.
 - The README no longer mentions a pre-push stage, which Slopbouncer does not have.
+- The scenarios run on Ruby 4.0 as well as 3.2, 3.3 and 3.4.
 
 ## 0.5.0 - 2026-11-27
 
