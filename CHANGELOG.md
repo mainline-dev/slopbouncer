@@ -2,7 +2,7 @@
 
 What changed in each version of Slopbouncer.
 
-## 0.6.0 (unreleased)
+## 0.6.0 - 2026-12-04
 
 - The commit hook no longer lets a change through on the strength of an earlier commit. The reason has to be in the commit that lands. When a commit goes through, the reason given for each finding is remembered, and when the same change is stopped again, after a reset or an amend, the "Test changes:" lines it prints come with those reasons filled in, ready to paste.
 - A commit stopped for some of its findings no longer has the others remembered. Before, a first try that explained one test and a second that explained another went through, with neither message explaining both.
