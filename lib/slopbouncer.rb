@@ -79,9 +79,12 @@ module Slopbouncer
       was = Git.show(base, changed.before_path) if changed.before_path
       now = Git.show(head, changed.after_path) if changed.after_path
       file = changed.after_path || changed.before_path
-      broken = unreadable(file, was, now)
+      broken = unreadable(file, now)
       next [file, broken] if broken
 
+      # A version before the change that did not parse held nothing that can
+      # be compared, so the file is read as new and a fix to it goes through.
+      was = nil if was && RubyTests.unreadable(was)
       [file, Compare.call(file, was ? RubyTests.in(was, helpers: helpers) : [], now ? RubyTests.in(now, helpers: helpers) : [],
         equivalents: equivalents)]
     end
@@ -160,15 +163,14 @@ module Slopbouncer
     raise Error, "#{CONFIG} could not be read: #{e.message}"
   end
 
-  # A version of a test file that does not parse cannot be compared, since
+  # A test file that does not parse after the change cannot be checked, since
   # what parses is only part of it, so the file is reported once as
   # unreadable, with where it stopped parsing, and nothing else.
-  def self.unreadable(file, was, now)
-    side, error = { 'before' => was, 'after' => now }.filter_map { |name, source| [name, RubyTests.unreadable(source)] if source }
-                                                       .find(&:last)
+  def self.unreadable(file, now)
+    error = RubyTests.unreadable(now) if now
     return unless error
 
-    finding = Compare::Finding.new(file: file, test: 'whole file', rule: 'unreadable', detail: "could not be parsed #{side} the change, at #{error}")
+    finding = Compare::Finding.new(file: file, test: 'whole file', rule: 'unreadable', detail: "could not be parsed after the change, at #{error}")
     Compare::Result.new(findings: [finding], gone: [], fresh: [])
   end
 

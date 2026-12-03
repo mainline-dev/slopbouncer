@@ -13,7 +13,7 @@ module Slopbouncer
     GREEN = 32
     YELLOW = 33
     # Red for a check that has gone, yellow for one that was changed or switched off.
-    COLOURS = { 'test_deleted' => RED, 'assertion_removed' => RED, 'no_assertions' => RED,
+    COLOURS = { 'test_deleted' => RED, 'assertion_removed' => RED, 'no_assertions' => RED, 'unreadable' => RED,
                 'expected_value_changed' => YELLOW, 'skip_added' => YELLOW }.freeze
 
     def self.call(findings, colour:, all: false)

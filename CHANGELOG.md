@@ -6,6 +6,7 @@ What changed in each version of Slopbouncer.
 
 - One commit given alone, as in `slopbouncer origin/main`, is read from where the branch left it, as a range is. Before, it was compared with that commit as it is now, so tests added on `main` since the branch began were reported as deleted. The commit messages since then are read too, so a reason given in one of them explains its finding. Work not yet committed has no message.
 - A commit stopped for several weakened checks in one test asks for one "Test changes:" line for that test. Before, it printed the same line once for each check, though one line explained them all.
+- A change that makes a broken test file parse again goes through. Before, it was stopped as `unreadable`, because the version before the change did not parse. Only a file that does not parse after the change is reported now. `unreadable` is shown in red at a terminal.
 
 ## 0.6.0 - 2026-12-04
 

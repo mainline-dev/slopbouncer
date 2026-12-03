@@ -15,4 +15,18 @@ describe 'a test file that cannot be read' do
     assert_equal [['whole file', 'unreadable']], flagged
     assert_includes findings.first['detail'], 'line'
   end
+
+it 'is shown in red, as a check that has gone' do
+  given "describe 'Basket' do\n  it 'adds up' do\n    assert_equal 5, total\n  end\nend\n"
+  change "describe 'Basket' do\n  it 'adds up' do\n    assert_equal 5, total\n"
+
+  assert_includes piped('--color'), "\e[31munreadable"
+end
+
+it 'is not reported once a change makes it parse again' do
+  given "describe 'Basket' do\n  it 'adds up' do\n    assert_equal 5, total\n"
+  change "describe 'Basket' do\n  it 'adds up' do\n    assert_equal 5, total\n  end\nend\n"
+
+  assert_empty flagged
+end
 end

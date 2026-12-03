@@ -58,8 +58,9 @@ Rules
 - subject_changed: the thing an assertion checks was edited.
 - assertion_changed: an argument was edited in an assertion it cannot
   read sides into, such as a project's own helper.
-- unreadable: a version of a test file could not be parsed, so it
-  was not compared. Reported once for the file.
+- unreadable: a test file does not parse after the change, so it was
+  not checked. Reported once for the file. A file that parses again
+  is read as new.
 - test_deleted: a test, or its whole file, was deleted, or the file
   was moved out of the test directories.
 - skip_added: a test was marked to be skipped or pending.
@@ -87,9 +88,6 @@ Noticed in the 0.6.0 work, not done
 - A "Test changes:" line naming a test the change does not report
   reads as a line naming only the file, so it explains the deleted
   tests in that file.
-- A test file that did not parse before a change and parses after it
-  is still reported as unreadable, so fixing a broken file needs a
-  reason.
 - A commit-msg hook with no #! line is left alone by install, like a
   hook in another language. Check whether git runs such a hook with
   sh; if so, install could add its line.
