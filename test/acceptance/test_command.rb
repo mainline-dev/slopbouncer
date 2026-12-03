@@ -44,6 +44,13 @@ describe 'tests that only moved' do
     assert_empty flagged
   end
 
+  it 'reports the tests of a file moved out of the test directories as deleted' do
+    given "describe 'Basket' do\n  it 'adds up' do\n    assert_equal 5, total\n  end\n  it 'is priced' do\n    assert_equal 9, price\n  end\nend\n"
+    move the_test_file, 'lib/basket.rb'
+
+    assert_equal [['Basket adds up', 'test_deleted'], ['Basket is priced', 'test_deleted']], flagged
+  end
+
   it 'leaves alone a test with no assertions that the change did not touch' do
     quiet = "  it 'runs' do\n    Basket.new\n  end\n"
     given "describe 'Basket' do\n#{quiet}  it 'adds' do\n    assert_equal 1, 1\n  end\nend\n"

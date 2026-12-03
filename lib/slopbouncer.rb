@@ -62,6 +62,7 @@ module Slopbouncer
     equivalents = settings.fetch('equivalents', [])
     changes = Git.changed(base, head)
     results = changes.filter_map do |changed|
+      changed = out_of_the_tests(changed)
       next unless [changed.before_path, changed.after_path].compact.all? { |path| path.match?(TEST_FILE) }
 
       before = changed.before_path ? RubyTests.in(Git.show(base, changed.before_path), helpers: helpers) : []
@@ -137,6 +138,14 @@ module Slopbouncer
     groups.map { |group| Array(group).map(&:to_s).sort }
   rescue Psych::Exception => e
     raise Error, "#{CONFIG} could not be read: #{e.message}"
+  end
+
+  # A test file moved to where no test is looked for, such as lib/, is read as
+  # deleted: its tests no longer run.
+  def self.out_of_the_tests(changed)
+    return changed unless changed.before_path&.match?(TEST_FILE) && changed.after_path && !changed.after_path.match?(TEST_FILE)
+
+    Git::Changed.new(before_path: changed.before_path)
   end
 
   # A test that has gone from one file is deleted unless the same test, body
@@ -317,5 +326,5 @@ module Slopbouncer
       "#{finding.file}: #{finding.test}: #{finding.rule}: #{what}"
     }.join("\n")
   end
-  private_class_method :range, :findings_between, :deleted, :helpers_changed, :changed_helpers, :dependants_of, :in_tests?, :equivalents_changed, :declared, :settings, :said, :help, :printed, :install, :stats, :stop_hook, :working_directory, :hook_input, :to_the_agent
+  private_class_method :range, :findings_between, :out_of_the_tests, :deleted, :helpers_changed, :changed_helpers, :dependants_of, :in_tests?, :equivalents_changed, :declared, :settings, :said, :help, :printed, :install, :stats, :stop_hook, :working_directory, :hook_input, :to_the_agent
 end

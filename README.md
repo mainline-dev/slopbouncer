@@ -150,7 +150,7 @@ The turn-end hook remembers what it has shown the agent for the work in hand, an
 | `expected_value_changed` | The value an assertion expects was edited |
 | `subject_changed` | The thing an assertion checks was edited, so the test now checks something else |
 | `assertion_changed` | An argument was edited in an assertion Slopbouncer cannot read sides into, such as a helper of your own, or the message an assertion shows when it fails |
-| `test_deleted` | A test, or its whole file, was deleted |
+| `test_deleted` | A test, or its whole file, was deleted, or the file was moved out of the test directories, where its tests no longer run |
 | `skip_added` | A test was marked to be skipped or pending |
 | `no_assertions` | A test the change touched asserts nothing |
 | `equivalents_changed` | The assertions declared equivalent in `.slopbouncer.yml` changed, naming each group added or removed |

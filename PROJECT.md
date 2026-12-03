@@ -57,7 +57,8 @@ Rules
 - subject_changed: the thing an assertion checks was edited.
 - assertion_changed: an argument was edited in an assertion it cannot
   read sides into, such as a project's own helper.
-- test_deleted: a test, or its whole file, was deleted.
+- test_deleted: a test, or its whole file, was deleted, or the file
+  was moved out of the test directories.
 - skip_added: a test was marked to be skipped or pending.
 - no_assertions: a test the change touched asserts nothing.
 - equivalents_changed: the assertions declared equivalent in
