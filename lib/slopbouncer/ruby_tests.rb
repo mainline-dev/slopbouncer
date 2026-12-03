@@ -48,8 +48,9 @@ module Slopbouncer
     HOOKS = %i[before after around].freeze
     ASSERTION = /\A(assert|refute|must|wont)(_|\z)|\A(expect|flunk)\z/
     # An RSpec expectation: expect(total).to eq(5), is_expected.not_to be_nil,
-    # and the older total.should eq(5).
-    SUBJECTS = %i[expect is_expected].freeze
+    # expect_any_instance_of(Till).to receive(:charge), and the older
+    # total.should eq(5).
+    SUBJECTS = %i[expect is_expected expect_any_instance_of].freeze
     DIRECTIONS = %i[to not_to to_not].freeze
     SHOULDS = %i[should should_not].freeze
 

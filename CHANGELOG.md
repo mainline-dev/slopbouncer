@@ -16,6 +16,7 @@ What changed in each version of Slopbouncer.
 - A test file that does not parse, before or after the change, is reported once as `unreadable`, with the line where parsing stopped, and nothing else is said about it. Before, the part that parsed was compared as if it were the whole file, so a file cut short reported its missing assertions as removed, or missed what it could not see.
 - `.slopbouncer.yml` is read as the change has it. For a range it comes from the range's last commit, and for work not yet committed from the root of the repository, wherever the command is run. Before, it was read from the directory the command ran in, so a settings file left uncommitted changed what a range reported, and running from a subdirectory found no settings at all.
 - When several helper files outside the tests change in one go, every test file is read once, where before it was read again for each helper file.
+- `expect_any_instance_of(Till).to receive(:charge)` counts as an expectation, so removing one is flagged as `assertion_removed`. Before, it was not counted at all.
 
 ## 0.5.0 - 2026-11-27
 

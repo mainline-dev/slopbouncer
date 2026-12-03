@@ -87,6 +87,13 @@ describe 'a spec that got weaker' do
     assert_empty flagged
   end
 
+  it 'is flagged when it loses an expectation about any instance of a class' do
+    given basket_spec("expect_any_instance_of(Till).to receive(:charge)\nexpect(basket.total).to eq(5)")
+    change basket_spec('expect(basket.total).to eq(5)')
+
+    assert_equal [['Basket adds up the items', 'assertion_removed']], flagged
+  end
+
   it 'is flagged when it is marked to be skipped beside its name' do
     given basket_spec('expect(basket.total).to eq(5)')
     change basket_spec('expect(basket.total).to eq(5)', opener: "it 'adds up the items', :skip do")
