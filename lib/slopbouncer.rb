@@ -74,10 +74,14 @@ module Slopbouncer
       changed = out_of_the_tests(changed)
       next unless [changed.before_path, changed.after_path].compact.all? { |path| path.match?(TEST_FILE) }
 
-      before = changed.before_path ? RubyTests.in(Git.show(base, changed.before_path), helpers: helpers) : []
-      after = changed.after_path ? RubyTests.in(Git.show(head, changed.after_path), helpers: helpers) : []
+      was = Git.show(base, changed.before_path) if changed.before_path
+      now = Git.show(head, changed.after_path) if changed.after_path
       file = changed.after_path || changed.before_path
-      [file, Compare.call(file, before, after, equivalents: equivalents)]
+      broken = unreadable(file, was, now)
+      next [file, broken] if broken
+
+      [file, Compare.call(file, was ? RubyTests.in(was, helpers: helpers) : [], now ? RubyTests.in(now, helpers: helpers) : [],
+        equivalents: equivalents)]
     end
     results.flat_map { |_file, result| result.findings } + deleted(results) +
       equivalents_changed(changes, base, head) + helpers_changed(changes, base, head, helpers)
@@ -147,6 +151,18 @@ module Slopbouncer
     groups.map { |group| Array(group).map(&:to_s).sort }
   rescue Psych::Exception => e
     raise Error, "#{CONFIG} could not be read: #{e.message}"
+  end
+
+  # A version of a test file that does not parse cannot be compared, since
+  # what parses is only part of it, so the file is reported once as
+  # unreadable, with where it stopped parsing, and nothing else.
+  def self.unreadable(file, was, now)
+    side, error = { 'before' => was, 'after' => now }.filter_map { |name, source| [name, RubyTests.unreadable(source)] if source }
+                                                       .find(&:last)
+    return unless error
+
+    finding = Compare::Finding.new(file: file, test: 'whole file', rule: 'unreadable', detail: "could not be parsed #{side} the change, at #{error}")
+    Compare::Result.new(findings: [finding], gone: [], fresh: [])
   end
 
   # A test file moved to where no test is looked for, such as lib/, is read as
@@ -348,5 +364,5 @@ module Slopbouncer
       "#{finding.file}: #{finding.test}: #{finding.rule}: #{what}"
     }.join("\n")
   end
-  private_class_method :range, :explained, :unexplained_shown, :findings_between, :out_of_the_tests, :deleted, :helpers_changed, :changed_helpers, :dependants_of, :in_tests?, :equivalents_changed, :declared, :settings, :said, :help, :printed, :install, :stats, :stop_hook, :working_directory, :hook_input, :to_the_agent
+  private_class_method :range, :explained, :unexplained_shown, :findings_between, :unreadable, :out_of_the_tests, :deleted, :helpers_changed, :changed_helpers, :dependants_of, :in_tests?, :equivalents_changed, :declared, :settings, :said, :help, :printed, :install, :stats, :stop_hook, :working_directory, :hook_input, :to_the_agent
 end

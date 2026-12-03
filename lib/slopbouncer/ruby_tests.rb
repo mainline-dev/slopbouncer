@@ -58,6 +58,13 @@ module Slopbouncer
       Reader.new(helpers).read(Prism.parse(source).value)
     end
 
+    # Where a file stops parsing, as "line 3: expected an `end`", or nil
+    # when it parses.
+    def self.unreadable(source)
+      error = Prism.parse(source).errors.first
+      "line #{error.location.start_line}: #{error.message}" if error
+    end
+
     # The methods a file defines, other than tests written as methods, each
     # with what it parses to.
     def self.methods_in(source)

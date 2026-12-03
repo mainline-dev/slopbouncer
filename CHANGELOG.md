@@ -13,6 +13,7 @@ What changed in each version of Slopbouncer.
 - The range command keeps the commit hook's policy. It reads the "Test changes:" section of every commit message in the range, and a finding any of them explains is listed after the others, with ": explained: " and its reason. In `--json` an explained finding carries a `reason`. `--strict` exits with 1 only when something is unexplained, so a commit made with the hook passes the pipeline, and one made with `--no-verify` does not.
 - A "Test changes:" line that names only a file, `- test/till_test.rb: the till is its own gem now`, explains every test deleted from that file, and nothing else. When every finding in a file is a deleted test, the commit hook offers that one line in place of one for each test.
 - `equivalents` work for RSpec. Declare the matchers, such as `[have_selector, have_shown]`, and `expect(page).to have_selector('h1')` swapped for `expect(page).to have_shown('h1')` is not flagged. The subject and the direction must stay the same, so `to` turned into `not_to` is still flagged. Before, a declared matcher name never matched an RSpec expectation.
+- A test file that does not parse, before or after the change, is reported once as `unreadable`, with the line where parsing stopped, and nothing else is said about it. Before, the part that parsed was compared as if it were the whole file, so a file cut short reported its missing assertions as removed, or missed what it could not see.
 
 ## 0.5.0 - 2026-11-27
 

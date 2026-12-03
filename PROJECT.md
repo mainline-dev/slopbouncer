@@ -58,6 +58,8 @@ Rules
 - subject_changed: the thing an assertion checks was edited.
 - assertion_changed: an argument was edited in an assertion it cannot
   read sides into, such as a project's own helper.
+- unreadable: a version of a test file could not be parsed, so it
+  was not compared. Reported once for the file.
 - test_deleted: a test, or its whole file, was deleted, or the file
   was moved out of the test directories.
 - skip_added: a test was marked to be skipped or pending.
