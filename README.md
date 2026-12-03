@@ -62,13 +62,13 @@ Test changes:
 - test/basket_test.rb: Basket adds up: size moved to its own test
 ```
 
-A test named with no reason does not count. Once a message has explained a finding, Slopbouncer remembers it, so the same change committed again, after a reset or an amend, goes through quietly. A change to the assertions declared equivalent is asked about every time, however often it was explained. The memory is `.git/slopbouncer/explained.json`, in the git directory, and is never committed.
+A test named with no reason does not count. The reason has to be in the commit that lands. When a commit goes through, Slopbouncer remembers the reason given for each finding, and if the same change is stopped again, after a reset or an amend, the "Test changes:" lines it prints come with those reasons filled in, ready to paste into the message. A change to the assertions declared equivalent never comes filled in. The memory is `.git/slopbouncer/explained.json`, in the git directory, and is never committed.
 
 An assertion swapped for another kind, such as `assert_equal 5, total` for `assert true`, is reported as removed, and the commit is stopped like any other, whether or not it changes anything besides tests. When a commit is stopped for a swap, the message adds one line: "If these make the same check, declare them under equivalents in .slopbouncer.yml." See [Moving tests from one assertion to another](#moving-tests-from-one-assertion-to-another).
 
 ## How often it stops a commit
 
-Every commit the hook checks is logged in `.git/slopbouncer/log.jsonl`. After a week or so, see how often it stopped one and why the others went through:
+Every commit the hook checks is logged in `.git/slopbouncer/log.jsonl`. After a week or so, see how often it stopped one, how often a reason was given, and how often a stopped commit was offered a reason from memory:
 
 ```shell
 slopbouncer stats
@@ -79,7 +79,7 @@ Commits checked: 214
 Stopped: 9
 Findings: 31
 Explained in the commit message: 17
-Already explained (repeats not asked about): 6
+Reason offered from memory: 6
 Not checked, because Slopbouncer could not run: 0
 ```
 

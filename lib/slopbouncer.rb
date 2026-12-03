@@ -240,7 +240,7 @@ module Slopbouncer
       Stopped: #{totals['stopped']}
       Findings: #{totals['findings']}
       Explained in the commit message: #{totals['explained_in_message']}
-      Already explained (repeats not asked about): #{totals['already_explained']}
+      Reason offered from memory: #{totals['reason_offered_from_memory']}
       Not checked, because Slopbouncer could not run: #{totals['not_checked']}
     STATS
   end

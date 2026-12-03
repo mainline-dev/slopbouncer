@@ -2,6 +2,12 @@
 
 What changed in each version of Slopbouncer.
 
+## 0.6.0 (unreleased)
+
+- The commit hook no longer lets a change through on the strength of an earlier commit. The reason has to be in the commit that lands. When a commit goes through, the reason given for each finding is remembered, and when the same change is stopped again, after a reset or an amend, the "Test changes:" lines it prints come with those reasons filled in, ready to paste.
+- A commit stopped for some of its findings no longer has the others remembered. Before, a first try that explained one test and a second that explained another went through, with neither message explaining both.
+- `slopbouncer stats` counts "Reason offered from memory" in place of "Already explained". In `--json` the key is `reason_offered_from_memory`. A memory file from an earlier version kept no reasons, so it has none to offer.
+
 ## 0.5.0 - 2026-11-27
 
 - The allowance for a change that only rewords tests is gone. In 0.4.0, when a change touched nothing but tests, an assertion swapped one for one for another kind was taken to be reworded: the commit hook let the commit through, the turn-end hook let the agent finish, and a terminal showed one line, "Test refactor: 23 assertions reworded in 6 files, no other code changed." So `assert_equal 5, total` changed to `assert true`, committed with only the test file, was not stopped. Slopbouncer cannot tell whether two different assertions make the same check, and a commit that weakens a test often changes nothing else, so every swap is now reported as `assertion_removed`, wherever the change is read.

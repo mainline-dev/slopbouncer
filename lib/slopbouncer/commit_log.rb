@@ -11,7 +11,7 @@ module Slopbouncer
   # went through.
   module CommitLog
     FILE = 'log.jsonl'
-    COUNTS = %w[checked stopped findings explained_in_message already_explained not_checked].freeze
+    COUNTS = %w[checked stopped findings explained_in_message reason_offered_from_memory not_checked].freeze
 
     def self.record(entry)
       FileUtils.mkdir_p(File.dirname(path))
@@ -26,7 +26,7 @@ module Slopbouncer
       { 'checked' => checked.size, 'stopped' => checked.count { |entry| entry['stopped'] },
         'findings' => checked.sum { |entry| entry['findings'].to_i },
         'explained_in_message' => checked.sum { |entry| entry['explained_in_message'].to_i },
-        'already_explained' => checked.sum { |entry| entry['already_explained'].to_i },
+        'reason_offered_from_memory' => checked.sum { |entry| entry['reason_offered_from_memory'].to_i },
         'not_checked' => entries.count { |entry| !entry['checked'] } }
     rescue Errno::ENOENT
       COUNTS.to_h { |count| [count, 0] }

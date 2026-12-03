@@ -4,8 +4,8 @@ require_relative '../dsl/dsl'
 
 # At commit time, whoever commits: Slopbouncer reads the tests the commit
 # changes, as staged, and stops a commit that weakens one until its message
-# says why, in a "Test changes:" section. What has been explained once is
-# remembered, so the same change committed again goes through quietly.
+# says why, in a "Test changes:" section. The reason has to be in the commit
+# that lands; one given before is offered again, ready to paste.
 describe 'a commit that changes tests' do
   include SlopbouncerDSL
 
@@ -129,14 +129,25 @@ describe 'a commit that changes tests' do
     assert_equal 1, stopped.status
   end
 
-  it 'goes through quietly when the same change, explained once, is committed again' do
+  it 'is stopped until one message explains every test it weakens, however many tries it takes' do
+    stage basket(['assert_equal 5, total'], 'assert_equal 10, price')
+    commit_staged(explained('Basket adds up'))
+
+    stopped = commit_staged(explained('Basket is priced'))
+
+    assert_equal 1, stopped.status
+    assert_includes stopped.error, "- #{the_test_file}: Basket adds up: \n"
+  end
+
+  it 'is stopped when the same change is committed again without a reason, offering the one given before' do
     stage weaker
     commit_staged(explained('Basket adds up'))
     undo_the_last_commit_keeping_it_staged
 
     again = commit_staged('Make the basket simpler')
 
-    assert_equal [0, ''], [again.status, again.error]
+    assert_equal 1, again.status
+    assert_includes again.error, "Test changes:\n- #{the_test_file}: Basket adds up: #{reason}\n"
   end
 
   it 'reads the change as staged, whatever is left unstaged' do

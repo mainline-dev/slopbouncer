@@ -23,10 +23,11 @@ Principles
   the reason and lets the commit through once it is given. The
   pipeline command flags for review, and fails a build only with
   --strict.
-- It asks once. A finding a commit message has explained is
-  remembered, and the same change committed again goes through
-  quietly. A change to the assertions declared equivalent is asked
-  about every time, since it changes what Slopbouncer will flag.
+- The reason is in the commit that lands. A reason given in a commit
+  that went through is remembered, and when the same change is
+  stopped again its line comes filled in, ready to paste. A change
+  to the assertions declared equivalent never comes filled in, since
+  it changes what Slopbouncer will flag.
 - A broken setup never stops a commit. When the hook cannot run, it
   says the commit was not checked, lets it through and logs it.
 - It is honest about its limit: it catches tests that are visibly
@@ -44,9 +45,10 @@ How it works
    values, subjects and skip markers.
 5. Compare the two tables by test name, and by body for a test that
    was renamed or moved, and report differences.
-6. In the commit hook, drop the findings already explained and those
-   the message's "Test changes:" section names with a reason. Stop the
-   commit if any are left, and log the run either way.
+6. In the commit hook, drop the findings the message's "Test
+   changes:" section names with a reason. Stop the commit if any are
+   left, offering any reason remembered for them, and log the run
+   either way. Remember the reasons once a commit goes through.
 
 Rules
 - assertion_removed: an assertion is gone from a test that still
@@ -120,8 +122,8 @@ this.
 Next experiment
 With the commit hook in a project, `slopbouncer stats` gives the
 same measure going forward: how often a commit is stopped, how often
-the reason is given in the message, and how often a repeat goes
-through quietly. Run it in Mainline for a few weeks and write up the
+the reason is given in the message, and how often a stopped commit
+is offered a reason from memory. Run it in Mainline for a few weeks and write up the
 result.
 
 Prior art
