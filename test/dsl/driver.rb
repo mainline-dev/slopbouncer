@@ -27,7 +27,7 @@ class Driver
   end
 
   # Writes the files (path => source, or nil to delete) and commits them.
-  def commit(files)
+  def commit(files, message = 'change')
     files.each do |path, source|
       full = File.join(@dir, path)
       next FileUtils.rm_f(full) if source.nil?
@@ -36,7 +36,7 @@ class Driver
       File.write(full, source)
     end
     git('add', '-A')
-    git('commit', '-q', '--allow-empty', '--no-verify', '-m', 'change')
+    git('commit', '-q', '--allow-empty', '--no-verify', '-m', message)
     git('rev-parse', 'HEAD').strip
   end
 
@@ -61,8 +61,9 @@ class Driver
     git('commit', '-q', '-m', 'move')
   end
 
+  # Writes the files (path => source, or nil to delete) and stages them.
   def stage(files)
-    files.each { |path, source| write(path, source) }
+    files.each { |path, source| source.nil? ? FileUtils.rm_f(File.join(@dir, path)) : write(path, source) }
     git('add', '--', *files.keys)
   end
 

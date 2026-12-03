@@ -10,6 +10,8 @@ What changed in each version of Slopbouncer.
 - `slopbouncer install` adds its line only to a `commit-msg` hook run by `sh`, `bash`, `zsh` or `dash`. A hook in another language, or with no `#!` line, is left unchanged; install prints the line to add by hand and exits with 2. Before, it put a shell line into a Python or Node hook, which then failed on every commit.
 - A range reads the commits in it. `main..HEAD` and `main...HEAD` both compare the commit where the two last met, their merge base, with `HEAD`. Before, `main...HEAD` failed, and `main..HEAD` compared the two tips, so a branch behind `main` reported tests added on `main` since as deleted. Two histories with no commit in common are said to have none.
 - A test file moved out of the test directories, such as `test/basket_test.rb` to `lib/basket.rb`, reports each of its tests as `test_deleted`, unless the same tests are new in another test file of the change. Before, the move was not read at all.
+- The range command keeps the commit hook's policy. It reads the "Test changes:" section of every commit message in the range, and a finding any of them explains is listed after the others, with ": explained: " and its reason. In `--json` an explained finding carries a `reason`. `--strict` exits with 1 only when something is unexplained, so a commit made with the hook passes the pipeline, and one made with `--no-verify` does not.
+- A "Test changes:" line that names only a file, `- test/till_test.rb: the till is its own gem now`, explains every test deleted from that file, and nothing else. When every finding in a file is a deleted test, the commit hook offers that one line in place of one for each test.
 
 ## 0.5.0 - 2026-11-27
 

@@ -150,6 +150,19 @@ describe 'a commit that changes tests' do
     assert_includes again.error, "Test changes:\n- #{the_test_file}: Basket adds up: #{reason}\n"
   end
 
+  it 'offers one line for a test file deleted whole, and takes it as the reason for every test in it' do
+    tests = %w[opens closes counts prints totals].map { |name| "  it '#{name}' do\n    assert_equal 1, #{name}\n  end\n" }
+    stage 'test/test_till.rb' => "describe 'Till' do\n#{tests.join}end\n"
+    commit_staged('Add the till')
+    stage 'test/test_till.rb' => nil
+
+    stopped = commit_staged('Drop the till')
+    let_through = commit_staged("Drop the till\n\nTest changes:\n- test/test_till.rb: the till is its own gem now\n")
+
+    assert_includes stopped.error, "Test changes:\n- test/test_till.rb: \n"
+    assert_equal 0, let_through.status
+  end
+
   it 'reads the change as staged, whatever is left unstaged' do
     edit_without_committing weaker
     stage 'lib/basket.rb' => "class Basket\nend\n"

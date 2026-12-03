@@ -62,6 +62,15 @@ Test changes:
 - test/basket_test.rb: Basket adds up: size moved to its own test
 ```
 
+A test file deleted whole, or any tests deleted from a file, can be explained in one line that names only the file:
+
+```
+Test changes:
+- test/till_test.rb: the till is its own gem now
+```
+
+That line explains the deleted tests in that file and nothing else. When every finding in a file is a deleted test, the hook offers that one line in place of a line for each test.
+
 A test named with no reason does not count. The reason has to be in the commit that lands. When a commit goes through, Slopbouncer remembers the reason given for each finding, and if the same change is stopped again, after a reset or an amend, the "Test changes:" lines it prints come with those reasons filled in, ready to paste into the message. A change to the assertions declared equivalent never comes filled in. The memory is `.git/slopbouncer/explained.json`, in the git directory, and is never committed.
 
 An assertion swapped for another kind, such as `assert_equal 5, total` for `assert true`, is reported as removed, and the commit is stopped like any other, whether or not it changes anything besides tests. When a commit is stopped for a swap, the message adds one line: "If these make the same check, declare them under equivalents in .slopbouncer.yml." See [Moving tests from one assertion to another](#moving-tests-from-one-assertion-to-another).
@@ -219,10 +228,18 @@ test/checkout_test.rb: Checkout lets a guest pay: assertion_removed: assert_equa
 test/refund_test.rb: Refund refunds part of an order: expected_value_changed: 100 → 90
 ```
 
+The range command keeps the commit hook's policy. A finding is explained when the "Test changes:" section of any commit message in the range names it with a reason, as the hook asks, so a commit made with the hook passes the pipeline too, and one made with `--no-verify` does not. Explained findings are listed after the others, each with its reason:
+
+```
+test/basket_test.rb: Basket adds up: assertion_removed: assert_equal 2, size: explained: size has its own test
+```
+
+In `--json` an explained finding carries a `reason`. `--strict` fails only on what nothing explains. Given one commit instead of a range, there are no messages to read, and nothing is explained.
+
 | Option | What it does |
 |---|---|
 | `--json` | Prints the findings as JSON |
-| `--strict` | Exits with 1 when anything is flagged |
+| `--strict` | Exits with 1 when anything is flagged that no commit message in the range explains |
 | `--all` | At a terminal, lists every finding. Without it, more than 30 findings are shown as a count of each rule in each file |
 | `--color` | Uses the terminal layout, in colour, wherever the output goes. For a script whose own output a person reads |
 | `--agent=NAME` | Runs as that coding agent's turn-end hook (see above) |

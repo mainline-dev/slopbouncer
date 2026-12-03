@@ -21,7 +21,8 @@ Principles
   development looks like. Adding tests is never flagged.
 - A weakened test can be the right change. The commit hook asks for
   the reason and lets the commit through once it is given. The
-  pipeline command flags for review, and fails a build only with
+  pipeline command reads the same reasons from the commits in the
+  range, flags the rest for review, and fails a build only with
   --strict.
 - The reason is in the commit that lands. A reason given in a commit
   that went through is remembered, and when the same change is
@@ -103,7 +104,9 @@ Where it stands, at 0.5.0
   and install prints the line to add by hand. `slopbouncer install
   claude-code` also denies Claude Code --no-verify.
 - A command line: `slopbouncer main..HEAD` prints findings and exits
-  non-zero only with --strict.
+  non-zero only with --strict. It keeps the hook's policy: a finding
+  a commit message in the range explains is listed with its reason,
+  and --strict fails only on what nothing explains.
 - `slopbouncer stats` counts the commits the hook checked and
   stopped, and why the others went through.
 - Turn-end hooks for Claude Code, Cursor, Gemini CLI and Codex, set

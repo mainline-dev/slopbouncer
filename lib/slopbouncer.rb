@@ -50,6 +50,15 @@ module Slopbouncer
     [Git.merge_base(base, head), head]
   end
 
+  # The findings for a target, each with the reason the "Test changes:"
+  # section of a commit in the range gives it, or nil. Changes since one
+  # commit, not all of them committed, have no messages to read.
+  def self.explained(target)
+    base, head = range(target)
+    findings = findings_between(base, head)
+    [findings, TestChanges.reasons(head ? Git.messages(base, head) : [], findings)]
+  end
+
   # The findings for what is staged for the next commit, as the commit hook
   # reads it: only what git will commit, whatever else is in the working tree.
   def self.check_staged
@@ -182,9 +191,10 @@ module Slopbouncer
     agent = arguments.find { |argument| argument == '--agent' || argument.start_with?('--agent=') }
     return stop_hook(target.to_s, input, agent.split('=', 2)[1] || Agents::DEFAULT) if agent
 
-    findings = check(target.to_s)
-    puts printed(findings, arguments)
-    arguments.include?('--strict') && findings.any? ? 1 : 0
+    findings, reasons = explained(target.to_s)
+    unexplained = findings.zip(reasons).filter_map { |finding, reason| finding unless reason }
+    puts printed(unexplained, findings.zip(reasons).select(&:last), arguments)
+    arguments.include?('--strict') && unexplained.any? ? 1 : 0
   rescue Error => e
     warn e.message
     2
@@ -209,7 +219,7 @@ module Slopbouncer
 
       Options:
         --json           print the findings as JSON
-        --strict         exit with 1 when anything is flagged
+        --strict         exit with 1 when anything is flagged that no commit message in the range explains
         --all            at a terminal, list every finding however many there are
         --color          use the terminal layout, in colour, wherever the output goes
         --agent=NAME     run as that coding agent's turn-end hook
@@ -224,11 +234,23 @@ module Slopbouncer
   # a terminal or colour is asked for, and one plain line for each finding
   # when it goes to another program. What a program reads is always complete;
   # what a person reads is counted up when it is long, unless they ask for all.
-  def self.printed(findings, arguments)
-    return JSON.pretty_generate(findings.map { |finding| finding.to_h.compact }) if arguments.include?('--json')
+  # Explained findings come after the rest, each with its reason.
+  def self.printed(findings, explained, arguments)
+    if arguments.include?('--json')
+      return JSON.pretty_generate(findings.map { |finding| finding.to_h.compact } +
+        explained.map { |finding, reason| finding.to_h.compact.merge(reason: reason) })
+    end
 
+    reasons = explained.map { |finding, reason| "#{report([finding])}: explained: #{reason}" }
+    [unexplained_shown(findings, explained, arguments), reasons.join("\n")].compact.reject(&:empty?).join("\n\n")
+  end
+
+  # The findings nothing explains, as printed or laid out. At a terminal,
+  # with only explained findings, there is nothing to lay out.
+  def self.unexplained_shown(findings, explained, arguments)
     asked = arguments.intersect?(%w[--color --colour])
     return report(findings) unless asked || $stdout.tty?
+    return if findings.empty? && explained.any?
 
     TerminalReport.call(findings, colour: asked || ENV['NO_COLOR'].to_s.empty?, all: arguments.include?('--all'))
   end
@@ -326,5 +348,5 @@ module Slopbouncer
       "#{finding.file}: #{finding.test}: #{finding.rule}: #{what}"
     }.join("\n")
   end
-  private_class_method :range, :findings_between, :out_of_the_tests, :deleted, :helpers_changed, :changed_helpers, :dependants_of, :in_tests?, :equivalents_changed, :declared, :settings, :said, :help, :printed, :install, :stats, :stop_hook, :working_directory, :hook_input, :to_the_agent
+  private_class_method :range, :explained, :unexplained_shown, :findings_between, :out_of_the_tests, :deleted, :helpers_changed, :changed_helpers, :dependants_of, :in_tests?, :equivalents_changed, :declared, :settings, :said, :help, :printed, :install, :stats, :stop_hook, :working_directory, :hook_input, :to_the_agent
 end

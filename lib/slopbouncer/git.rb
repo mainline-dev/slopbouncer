@@ -34,6 +34,11 @@ module Slopbouncer
       end
     end
 
+    # The message of each commit on head that base lacks.
+    def self.messages(base, head)
+      run('log', '--format=%B%x00', "#{base}..#{head}").split("\0").map(&:strip).reject(&:empty?)
+    end
+
     # What a file holds at a commit, as staged, or in the working tree when no
     # commit is given.
     def self.show(revision, path)

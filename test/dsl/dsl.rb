@@ -33,6 +33,11 @@ module SlopbouncerDSL
     @driver.commit(normalise(files))
   end
 
+  # The change under review, committed with a message of its own.
+  def change_saying(message, files)
+    @driver.commit(normalise(files), message)
+  end
+
   # A change left in the working tree, as an agent leaves its work.
   def edit_without_committing(files)
     normalise(files).each { |path, source| @driver.write(path, source) }
@@ -190,6 +195,17 @@ module SlopbouncerDSL
   # as main..work or main...work: [test name, rule] pairs.
   def flagged_in(range)
     @driver.slopbouncer(range, '--json').findings.map { |finding| finding.values_at('test', 'rule') }
+  end
+
+  # The command over the range since the base, failing on anything flagged.
+  def checked_strictly
+    @driver.slopbouncer("#{@base}..HEAD", '--strict')
+  end
+
+  # What Slopbouncer flags in the change: [test name, rule, reason] for
+  # each, the reason nil where no commit gives one.
+  def flagged_with_reasons
+    run_slopbouncer.findings.map { |finding| finding.values_at('test', 'rule', 'reason') }
   end
 
   # What the command prints when not asked for JSON.
