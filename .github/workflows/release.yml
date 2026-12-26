@@ -30,4 +30,14 @@ jobs:
       - run: bundle exec rake test
       - uses: rubygems/configure-rubygems-credentials@v2.1.0
       - run: gem build slopbouncer.gemspec
-      - run: gem push slopbouncer-*.gem
+      # A tag moved onto another commit starts this again for a version that is
+      # already out, which RubyGems would refuse. Any other answer, or none,
+      # goes on to the push, which fails by itself if something is wrong.
+      - name: Publish, unless RubyGems already has this version
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          if curl --silent --fail --max-time 30 --output /dev/null "https://rubygems.org/api/v2/rubygems/slopbouncer/versions/$version.json"; then
+            echo "::warning::slopbouncer $version is already on RubyGems, so nothing was published. To release a change, move the version on."
+          else
+            gem push slopbouncer-*.gem
+          fi

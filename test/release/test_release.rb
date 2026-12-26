@@ -52,6 +52,49 @@ describe 'releasing the gem' do
     assert_operator position('rake test'), :<, position('gem push')
   end
 
+  # Runs the workflow's own publishing step for a tag, with stand-ins for curl
+  # and gem, so nothing reaches RubyGems. Says how the step ended, what it
+  # printed and what it asked gem to do. curl's stand-in ends as the real one
+  # does with --fail: 0 when the version is there, 22 when it is not, and 6
+  # when RubyGems cannot be found.
+  def publish(tag, curl_ends_with:)
+    Dir.mktmpdir('slopbouncer-publish') do |place|
+      stand_in(place, 'curl', "case \"$*\" in */slopbouncer/versions/#{tag.delete_prefix('v')}.json*) exit #{curl_ends_with} ;; esac\nexit 22")
+      stand_in(place, 'gem', 'echo "$@" >> gem-was-asked')
+      asked = File.join(place, 'gem-was-asked')
+      environment = { 'GITHUB_REF_NAME' => tag, 'PATH' => "#{place}:#{ENV.fetch('PATH')}" }
+      output, status = Open3.capture2e(environment, 'bash', '-e', '-c', steps[position('gem push')]['run'], chdir: place)
+      [status.exitstatus, output, File.exist?(asked) ? File.read(asked) : '']
+    end
+  end
+
+  def stand_in(place, name, script)
+    file = File.join(place, name)
+    File.write(file, "#!/bin/sh\n#{script}\n")
+    File.chmod(0o755, file)
+  end
+
+  it 'publishes a version RubyGems does not have' do
+    status, _, asked = publish('v1.2.3', curl_ends_with: 22)
+
+    assert_equal 0, status
+    assert_includes asked, 'push slopbouncer-'
+  end
+
+  it 'leaves a version RubyGems already has, and says so' do
+    status, output, asked = publish('v1.2.3', curl_ends_with: 0)
+
+    assert_equal 0, status
+    assert_empty asked
+    assert_includes output, '1.2.3 is already on RubyGems'
+  end
+
+  it 'still tries to publish when it cannot ask RubyGems' do
+    _, _, asked = publish('v1.2.3', curl_ends_with: 6)
+
+    assert_includes asked, 'push slopbouncer-'
+  end
+
   it 'signs in to RubyGems as a trusted publisher, with no key stored' do
     assert_equal 'write', workflow.dig('jobs', 'gem', 'permissions', 'id-token')
     assert position('rubygems/configure-rubygems-credentials@')

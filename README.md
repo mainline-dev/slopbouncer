@@ -323,7 +323,7 @@ Move the version on with `rake bump:patch`, `rake bump:minor` or `rake bump:majo
 git tag v0.2.0 && git push origin v0.2.0
 ```
 
-GitHub runs the scenarios and publishes the gem to RubyGems. A tag that does not match the version is refused before anything is published.
+GitHub runs the scenarios and publishes the gem to RubyGems. A tag that does not match the version is refused before anything is published. When RubyGems already has the version, as when a tag is moved, nothing is published and the run says so.
 
 ## Licence
 
