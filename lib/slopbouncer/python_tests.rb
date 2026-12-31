@@ -82,6 +82,10 @@ module Slopbouncer
       # Calls that start a chain which is one assertion: Playwright's
       # expect(total).to_have_text('5'), assertpy's assert_that(total).is_equal_to(5).
       CHAINS = /\A(?:expect|assert_that|expect_that)\z/
+      # A table of more rows than this is not read row by row.
+      ROWS = 200
+      # Names for a column of a table that say it holds what is expected.
+      EXPECTED = /expect|want|result|output|outcome|answer|should|error|exception|raises|status|\A(?:exp|out|res|ret)\z/i
       # Decorators that switch a test off, or let it fail: skip, skipif,
       # skipIf, skipUnless, skipUnlessDBFeature, xfail, expectedFailure.
       SKIP_MARK = /\Askip|\Axfail\z|\AexpectedFailure\z/i
@@ -174,6 +178,7 @@ module Slopbouncer
         body = @tree.root.parts[0]
         @skipping += 1 if marks_set_in?(body)
         @checking = checking_in(body)
+        @tables = tables_in(body)
         visit(body)
         @tests
       end
@@ -186,10 +191,101 @@ module Slopbouncer
         statements.each do |statement|
           case statement.type
           when :def then test(statement) if statement.parts[0].start_with?('test')
-          when :class then inside(statement.parts[0], skipped: marked_skipped?(statement)) { visit(statement.parts[2]) }
+          when :class then group(statement)
           else Reader.blocks_of(statement).each { |block| visit(block) }
           end
         end
+      end
+
+      # A class of tests. Rows it is parametrized with are given to every
+      # test in it, so they are read once, as a test of their own named
+      # after the class, and a row it loses is flagged once.
+      def group(node)
+        inside(node.parts[0], skipped: marked_skipped?(node)) do
+          rows = rows_of(node)
+          if rows.any?
+            @tests << Test.new(name: [*@groups, 'parametrize'].join(' '), assertions: rows, skipped: false, body: [],
+              hooked: false, form: PythonSyntax.form(node.parts[3]))
+          end
+          visit(node.parts[2])
+        end
+      end
+
+      # The lists the file keeps under a name of their own, at its top,
+      # which a test can take its rows from: TOTALS = [((2, 3), 5), ...].
+      def tables_in(body)
+        named = Hash.new { |found, name| found[name] = [] }
+        body.each do |statement|
+          target, value = statement.parts if statement.type == :annotated
+          targets, value = statement.parts if statement.type == :assign
+          target = targets.first if targets&.size == 1
+          named[target.parts[0]] << value if target&.type == :name && value
+        end
+        named.select { |_name, values| values.size == 1 && %i[list tuple].include?(values.first.type) }.transform_values(&:first)
+      end
+
+      # The rows a test or class is parametrized with, each as a check:
+      # @pytest.mark.parametrize('items, expected', [((2, 3), 5), ((), 0)]).
+      def rows_of(node)
+        node.parts[3].flat_map { |decorator| table(decorator) }
+      end
+
+      def table(decorator)
+        return [] unless decorator.type == :call && called_name(decorator) == 'parametrize'
+
+        plain, keywords = decorator.parts[1].partition { |argument| argument.type != :keyword }
+        names = plain[0] || keywords.find { |keyword| keyword.parts[0] == 'argnames' }&.parts&.last
+        values = plain[1] || keywords.find { |keyword| keyword.parts[0] == 'argvalues' }&.parts&.last
+        return [] unless names && values
+
+        columns = columns_of(names)
+        label = "parametrize #{columns ? columns.join(', ') : @tree.text(names)}"
+        values = @tables.fetch(values.parts[0], values) if values.type == :name
+        # Rows that are worked out when the tests run, or too many to compare
+        # one with another, are read as one thing that changed or did not.
+        return [made(values, label, [values], [])] unless columns && %i[list tuple].include?(values.type)
+        return [] if values.parts[0].size > ROWS
+
+        values.parts[0].filter_map { |row| row(row, label, columns) }
+      end
+
+      # The names a table gives its columns: 'items, expected', or a list
+      # of names.
+      def columns_of(names)
+        written = if names.type == :str then names.form.last.split(',')
+                  elsif %i[list tuple].include?(names.type) && names.parts[0].all? { |name| name.type == :str }
+                    names.parts[0].map { |name| name.form.last }
+                  end
+        written&.map { |name| name.to_s.dup.force_encoding(Encoding::UTF_8).scrub.strip }
+      end
+
+      # One row. pytest.param((), 0, id='empty') is the row ((), 0), and one
+      # marked to be skipped or expected to fail is no longer a row. A
+      # column whose name says it is what to expect holds expected values,
+      # and failing that the last column does.
+      def row(row, label, columns)
+        cells = if row.type == :call && called_name(row) == 'param'
+                  return if row.parts[1].any? { |argument| argument.type == :keyword && argument.parts[0] == 'marks' && skipping_marks?(argument.parts[1]) }
+
+                  row.parts[1].reject { |argument| argument.type == :keyword }
+                elsif columns.size > 1 && %i[tuple list].include?(row.type) then row.parts[0]
+                else [row]
+                end
+        lined_up = cells.size == columns.size
+        cells = [row] unless lined_up
+        forms = cells.map(&:form)
+        Assertion.new(method: label, arguments: cells.map { |cell| @tree.text(cell) }, source: "#{label}: #{@tree.text(row)}",
+          forms: forms, form: [label, *forms], sides: lined_up ? column_sides(columns) : [], names: [])
+      end
+
+      def column_sides(columns)
+        expected = columns.map { |column| column.match?(EXPECTED) }
+        expected[-1] = true if expected.none? && columns.size > 1
+        expected.map { |is| is ? :expected : :subject }
+      end
+
+      def skipping_marks?(marks)
+        (%i[list tuple].include?(marks.type) ? marks.parts[0] : [marks]).any? { |mark| skip_mark?(mark) }
       end
 
       # The functions in the file, other than tests, that make assertions,
@@ -309,7 +405,7 @@ module Slopbouncer
         end
         @tests << Test.new(
           name:       [*@groups, name].join(' '),
-          assertions: asserting.flat_map { |found| assertion(found) },
+          assertions: rows_of(node) + asserting.flat_map { |found| assertion(found) },
           skipped:    skipping || @skipping.positive? || marked_skipped?(node),
           body:       body.empty? ? [] : @tree.lines(body.first.first, node.last),
           hooked:     false,
