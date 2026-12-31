@@ -145,3 +145,83 @@ describe 'a parametrized Python test' do
     assert_equal [['TestBasket parametrize', 'assertion_removed']], flagged
   end
 end
+
+# unittest has no parametrize: a test loops over a list of rows and asserts
+# about each, often inside subTest. The rows of such a loop are read the
+# same way.
+describe 'a Python test that loops over a table' do
+  include SlopbouncerDSL
+
+  def looped(rows, check: 'self.assertEqual(Basket(*items).total, expected)')
+    { 'tests/test_basket.py' => <<~PYTHON }
+      class BasketTests(unittest.TestCase):
+          def test_totals(self):
+              for items, expected in #{rows}:
+                  with self.subTest(items=items):
+                      #{check}
+    PYTHON
+  end
+
+  def what_changed
+    findings.map { |finding| finding.values_at('rule', 'before', 'after') }
+  end
+
+  it 'is flagged when a row is removed, showing the row' do
+    given looped('[((2, 3), 5), ((), 0), ((1,), 1)]')
+    change looped('[((2, 3), 5), ((1,), 1)]')
+
+    assert_equal [['BasketTests test_totals', 'assertion_removed']], flagged
+    assert_equal 'for items, expected: ((), 0)', findings.first['detail']
+  end
+
+  it 'is flagged when the value a row expects is edited' do
+    given looped('[((2, 3), 5), ((), 0)]')
+    change looped('[((2, 3), 6), ((), 0)]')
+
+    assert_equal [%w[expected_value_changed 5 6]], what_changed
+  end
+
+  it 'is not flagged when a row is added' do
+    given looped('[((2, 3), 5), ((), 0)]')
+    change looped('[((2, 3), 5), ((), 0), ((1,), 1)]')
+
+    assert_empty flagged
+  end
+
+  it 'is not flagged for a row removed from a loop that asserts nothing, which only sets things up' do
+    given looped('[((2, 3), 5), ((), 0)]', check: 'self.baskets.append(Basket(*items))').values.first.then { |source| { 'tests/test_basket.py' => "#{source}        self.assertTrue(self.baskets)\n" } }
+    change looped('[((2, 3), 5)]', check: 'self.baskets.append(Basket(*items))').values.first.then { |source| { 'tests/test_basket.py' => "#{source}        self.assertTrue(self.baskets)\n" } }
+
+    assert_empty flagged
+  end
+
+  def kept(rows, where)
+    table = "cases = [\n#{rows.map { |row| "    #{row},\n" }.join}]"
+    loop = "for items, expected in cases:\n    assert Basket(*items).total == expected"
+    source = if where == :file then "#{table.gsub('cases', 'CASES')}\n\n\ndef test_totals():\n#{loop.gsub('cases', 'CASES').gsub(/^/, '    ')}\n"
+             else "def test_totals():\n#{"#{table}\n#{loop}".gsub(/^/, '    ')}\n"
+             end
+    { 'tests/test_basket.py' => source }
+  end
+
+  it 'is flagged when a row is removed from a table the test keeps in a variable' do
+    given kept(['((2, 3), 5)', '((), 0)'], :test)
+    change kept(['((2, 3), 5)'], :test)
+
+    assert_equal [%w[test_totals assertion_removed]], flagged
+  end
+
+  it 'is flagged when a row is removed from a table kept at the top of the file' do
+    given kept(['((2, 3), 5)', '((), 0)'], :file)
+    change kept(['((2, 3), 5)'], :file)
+
+    assert_equal [%w[test_totals assertion_removed]], flagged
+  end
+
+  it 'reads a dictionary looped over as a table of names and values' do
+    given('tests/test_basket.py' => "def test_prices(basket):\n    for name, expected in {'apple': 2, 'pear': 3}.items():\n        assert basket.price(name) == expected\n")
+    change('tests/test_basket.py' => "def test_prices(basket):\n    for name, expected in {'apple': 2, 'pear': 4}.items():\n        assert basket.price(name) == expected\n")
+
+    assert_equal [%w[expected_value_changed 3 4]], what_changed
+  end
+end

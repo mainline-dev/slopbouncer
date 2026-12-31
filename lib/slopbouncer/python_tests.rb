@@ -271,6 +271,7 @@ module Slopbouncer
         @made = {}.compare_by_identity
         @bound = {}
         @tables = {}
+        @set = {}
       end
 
       def read
@@ -347,7 +348,7 @@ module Slopbouncer
           target = targets.first if targets&.size == 1
           named[target.parts[0]] << value if target&.type == :name && value
         end
-        named.select { |_name, values| values.size == 1 && %i[list tuple].include?(values.first.type) }.transform_values(&:first)
+        named.select { |_name, values| values.size == 1 && %i[list tuple dict].include?(values.first.type) }.transform_values(&:first)
       end
 
       # The rows a test or class is parametrized with, each as a check:
@@ -395,18 +396,27 @@ module Slopbouncer
       # column whose name says it is what to expect holds expected values,
       # and failing that the last column does.
       def row(row, label, columns)
-        cells = if row.type == :call && called_name(row) == 'param'
-                  return if row.parts[1].any? { |argument| argument.type == :keyword && argument.parts[0] == 'marks' && skipping_marks?(argument.parts[1]) }
+        cells = cells_of(row, columns)
+        cells && checked_row(@tree.text(row), cells, label, columns, 'parametrize')
+      end
 
-                  row.parts[1].reject { |argument| argument.type == :keyword }
-                elsif columns.size > 1 && %i[tuple list].include?(row.type) then row.parts[0]
-                else [row]
-                end
+      def cells_of(row, columns)
+        if row.type == :call && called_name(row) == 'param'
+          return if row.parts[1].any? { |argument| argument.type == :keyword && argument.parts[0] == 'marks' && skipping_marks?(argument.parts[1]) }
+
+          row.parts[1].reject { |argument| argument.type == :keyword }
+        elsif columns.size > 1 && %i[tuple list].include?(row.type) then row.parts[0]
+        else [row]
+        end
+      end
+
+      # A row that does not line up with the columns is read whole, as one
+      # value on no side.
+      def checked_row(shown, cells, label, columns, method)
         lined_up = cells.size == columns.size
-        cells = [row] unless lined_up
-        forms = cells.map(&:form)
-        Assertion.new(method: 'parametrize', arguments: cells.map { |cell| @tree.text(cell) }, source: "#{label}: #{@tree.text(row)}",
-          forms: forms, form: ['parametrize', *forms], sides: lined_up ? column_sides(columns) : [], names: [])
+        forms = lined_up ? cells.map(&:form) : [cells.map(&:form)]
+        Assertion.new(method: method, arguments: lined_up ? cells.map { |cell| @tree.text(cell) } : [shown], source: "#{label}: #{shown}",
+          forms: forms, form: [method, *forms], sides: lined_up ? column_sides(columns) : [], names: [])
       end
 
       def column_sides(columns)
@@ -552,24 +562,67 @@ module Slopbouncer
       # skips the test.
       def examine(body)
         asserting = []
+        loops = []
         skipping = false
+        @set = {}
         each_node(body) do |inner|
           place(inner)
           bind(inner)
           asserting << inner if asserts?(inner)
+          loops << inner if inner.type == :for
           skipping ||= skips?(inner)
         end
         @bound.compact!
         @made = {}.compare_by_identity
         asserting.each { |found| @made[found] = assertion(found) }
+        loops.each { |loop| @made[loop] = looped(loop) }
         skipping
+      end
+
+      # A loop over rows written out in the test, or kept under a name in
+      # the test or at the top of the file, that asserts about each row: the
+      # rows are checks, as the rows of a parametrized test are.
+      def looped(loop)
+        target, iterable, body = loop.parts
+        each_node(body) { |inner| return rows_looped(target, iterable) if @made.key?(inner) }
+        []
+      end
+
+      def rows_looped(target, iterable)
+        columns = (target.type == :tuple ? target.parts[0] : [target]).map { |name| @tree.text(name) }
+        label = "for #{columns.join(', ')}"
+        iterable = named(iterable)
+        if %i[list tuple].include?(iterable.type) then rows = iterable.parts[0].map { |row| [@tree.text(row), cells_of(row, columns) || [row]] }
+        elsif (pairs = pairs_of(iterable)) then rows = pairs.map { |key, value| ["#{@tree.text(key)}: #{@tree.text(value)}", [key, value]] }
+        else return []
+        end
+        return [] if rows.size > ROWS
+
+        rows.map { |shown, cells| checked_row(shown, cells, label, columns, 'for') }
+      end
+
+      # What a name stands for, when the test or the file sets it once to
+      # something written out.
+      def named(node)
+        node.type == :name ? @set[node.parts[0]] || @tables[node.parts[0]] || node : node
+      end
+
+      # The names and values of a dictionary looped over with .items().
+      def pairs_of(node)
+        return unless node.type == :call && node.parts[1].empty? && node.parts[0].type == :attr && node.parts[0].parts[1] == 'items'
+
+        held = named(node.parts[0].parts[0])
+        held.parts[0].select(&:first) if held.type == :dict
       end
 
       # What each variable of a test is set to, for a variable set once: by
       # =, by with ... as, or by a for loop. One set twice is not followed.
       def bind(node)
         case node.type
-        when :assign then node.parts[0].each { |target| bound(target, node.parts[1].form) }
+        when :assign
+          node.parts[0].each { |target| bound(target, node.parts[1].form) }
+          name = node.parts[0].first.parts[0] if node.parts[0].size == 1 && node.parts[0].first.type == :name
+          @set[name] = @set.key?(name) ? nil : node.parts[1] if name
         when :annotated, :walrus then bound(node.parts[0], node.parts[1].form) if node.parts[1]
         when :augmented then bound(node.parts[0], nil)
         when :item then bound(node.parts[1], [:entered, node.parts[0].form]) if node.parts[1]
