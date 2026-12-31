@@ -82,13 +82,14 @@ module Slopbouncer
       was = Git.show(base, changed.before_path) if changed.before_path
       now = Git.show(head, changed.after_path) if changed.after_path
       broken = unreadable(file, now, language.tests)
-      next [file, broken] if broken
 
       # A version before the change that did not parse held nothing that can
       # be compared, so the file is read as new and a fix to it goes through.
       was = nil if was && language.tests.unreadable(was)
-      [file, Compare.call(file, was ? language.tests.in(was, helpers: helpers) : [],
-        now ? language.tests.in(now, helpers: helpers) : [], equivalents: language.equivalents(equivalents))]
+      before = was ? language.tests.in(was, helpers: helpers) : []
+      next [file, broken] if broken && (language.named_for_tests?(file) || before.any?)
+
+      [file, Compare.call(file, before, now ? language.tests.in(now, helpers: helpers) : [], equivalents: language.equivalents(equivalents))]
     end
     results.flat_map { |_file, result| result.findings } + deleted(results) +
       equivalents_changed(changes, base, head) + helpers_changed(changes, base, head, helpers)

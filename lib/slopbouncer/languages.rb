@@ -20,6 +20,11 @@ module Slopbouncer
         path.match?(TEST_FILE)
       end
 
+      # Every Ruby test file is taken to hold tests.
+      def self.named_for_tests?(_path)
+        true
+      end
+
       # A file that tests may call into: a test file, or one beside them.
       def self.among_tests?(path)
         path.end_with?('.rb') && (path.match?(TEST_FILE) || path.match?(TEST_DIRECTORY))
@@ -34,14 +39,27 @@ module Slopbouncer
 
     # pytest and unittest.
     module Python
-      TEST_FILE = %r{(\A|/)tests?/.*\.py\z|(\A|/)(test_[^/]*|[^/]*_tests?|tests?)\.py\z}
+      # Named as pytest and unittest look for tests: test_basket.py,
+      # basket_test.py, and Django's tests.py.
+      NAMED = %r{(\A|/)(test_[^/]*|[^/]*_tests?|tests?)\.py\z}
+      # Beside the tests, where older projects keep tests under any name.
+      AMONG = %r{(\A|/)tests?/.*\.py\z}
+      # pytest's own file of fixtures, which it never collects tests from.
+      FIXTURES = %r{(\A|/)conftest\.py\z}
 
       def self.tests
         PythonTests
       end
 
       def self.test_file?(path)
-        path.match?(TEST_FILE)
+        (path.match?(NAMED) || path.match?(AMONG)) && !path.match?(FIXTURES)
+      end
+
+      # Whether the file's name says it holds tests. A file that is only
+      # beside the tests may be data for them, and may not be Python that
+      # parses at all.
+      def self.named_for_tests?(path)
+        path.match?(NAMED)
       end
 
       def self.among_tests?(path)
