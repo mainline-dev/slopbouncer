@@ -18,22 +18,30 @@ module Slopbouncer
       # How far a variable set from another variable is followed.
       DEPTH = 8
 
-      def initialize(method:, arguments:, source:, forms:, form:, sides:, names:, bound: {})
+      # either_way: the check is the same with its sides swapped, as
+      # total == 5 is 5 == total, so its form holds them in an order of
+      # their own.
+      def initialize(method:, arguments:, source:, forms:, sides:, names:, bound: {}, either_way: false)
         @method = method
         @arguments = arguments
         @source = source
         @forms = forms
-        @form = form
         @sides = sides
         @names = names
         @bound = bound
+        @either_way = either_way
+        @form = [method, *ordered(forms)]
       end
 
       def unfolded
-        @unfolded ||= @bound.empty? ? @form : unfold(@form, 0)
+        @unfolded ||= @bound.empty? ? @form : [@method, *ordered(@forms.map { |form| unfold(form, 0) })]
       end
 
       private
+
+      def ordered(forms)
+        @either_way ? forms.sort_by(&:hash) : forms
+      end
 
       def unfold(form, depth)
         return form unless form.is_a?(Array)
@@ -424,7 +432,7 @@ module Slopbouncer
         lined_up = cells.size == columns.size
         forms = lined_up ? cells.map(&:form) : [cells.map(&:form)]
         Assertion.new(method: method, arguments: lined_up ? cells.map { |cell| @tree.text(cell) } : [shown], source: "#{label}: #{shown}",
-          forms: forms, form: [method, *forms], sides: lined_up ? column_sides(columns) : [], names: [])
+          forms: forms, sides: lined_up ? column_sides(columns) : [], names: [])
       end
 
       def column_sides(columns)
@@ -930,8 +938,7 @@ module Slopbouncer
       def made(node, method, parts, sides, either_way: false)
         forms = parts.map(&:form)
         Assertion.new(method: method, arguments: parts.map { |part| @tree.text(part) }, source: @tree.text(node),
-          forms: forms, form: [method, *(either_way ? forms.sort_by(&:hash) : forms)], sides: sides,
-          names: names_in(node) + given_to(parts, sides), bound: @bound)
+          forms: forms, sides: sides, names: names_in(node) + given_to(parts, sides), bound: @bound, either_way: either_way)
       end
 
       # What an assertion goes through: the functions it calls.
