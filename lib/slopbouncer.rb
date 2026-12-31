@@ -72,6 +72,8 @@ module Slopbouncer
     helpers = settings.fetch('assertions', [])
     equivalents = settings.fetch('equivalents', [])
     changes = Git.changed(base, head)
+    # What each file held, asked of git once however often it is read.
+    held = Hash.new { |kept, (revision, path)| kept[[revision, path]] = Git.show(revision, path) }
     results = changes.filter_map do |changed|
       changed = out_of_the_tests(changed)
       paths = [changed.before_path, changed.after_path].compact
@@ -79,8 +81,8 @@ module Slopbouncer
       language = Languages.of(file)
       next unless language && paths.all? { |path| language.test_file?(path) }
 
-      was = Git.show(base, changed.before_path) if changed.before_path
-      now = Git.show(head, changed.after_path) if changed.after_path
+      was = held[[base, changed.before_path]] if changed.before_path
+      now = held[[head, changed.after_path]] if changed.after_path
       broken = unreadable(file, now, language.tests)
 
       # A version before the change that did not parse held nothing that can
@@ -92,24 +94,25 @@ module Slopbouncer
       [file, Compare.call(file, before, now ? language.tests.in(now, helpers: helpers) : [], equivalents: language.equivalents(equivalents))]
     end
     results.flat_map { |_file, result| result.findings } + deleted(results) +
-      equivalents_changed(changes, base, head) + helpers_changed(changes, base, head, helpers)
+      equivalents_changed(changes, base, head) + helpers_changed(changes, base, head, helpers, held)
   end
 
   # A method the tests define whose body changed, and that tests assert
   # through, is reported once with how many tests depend on it. Slopbouncer
   # cannot judge such a change, so it asks for it to be looked at.
-  def self.helpers_changed(changes, base, head, helpers)
+  def self.helpers_changed(changes, base, head, helpers, held)
     read = {}
     tests_in = ->(language, file) { read[file] ||= tests_at(head, file, language, helpers) }
     changes.flat_map do |changed|
       language = Languages.among_tests(changed.after_path) if changed.before_path && changed.after_path
-      language ? changed_helpers(changed, base, head, helpers, language, tests_in) : []
+      language ? changed_helpers(changed, [base, head], helpers, language, tests_in, held) : []
     end
   end
 
-  def self.changed_helpers(changed, base, head, helpers, language, tests_in)
-    was = language.tests.methods_in(Git.show(base, changed.before_path))
-    source = Git.show(head, changed.after_path)
+  def self.changed_helpers(changed, range, helpers, language, tests_in, held)
+    base, head = range
+    was = language.tests.methods_in(held[[base, changed.before_path]])
+    source = held[[head, changed.after_path]]
     now = language.tests.methods_in(source)
     altered = now.keys.select { |name| was.key?(name) && was[name] != now[name] }
     return [] if altered.empty?
