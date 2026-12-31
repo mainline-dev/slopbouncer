@@ -59,6 +59,10 @@ module Slopbouncer
       # Names that assert: assertEqual, assert_called_once_with, failUnless
       # and fail, and pytest's raises and warns.
       ASSERTS = /\A_*assert(?![a-z])|\A_*fail(?:If|Unless)|\A(?:fail|raises|warns|deprecated_call|eq_|ok_)\z/
+      # Decorators that switch a test off, or let it fail: skip, skipif,
+      # skipIf, skipUnless, skipUnlessDBFeature, xfail, expectedFailure.
+      SKIP_MARK = /\Askip|\Axfail\z|\AexpectedFailure\z/i
+      SKIP_CALLS = %w[skip skipTest xfail importorskip].freeze
       # What a mock is asked about how it was called.
       MOCKED = /\Aassert_(?:called|not_called|any_call|has_calls|awaited|not_awaited|any_await|has_awaits)/
       # Arguments that only word the failure.
@@ -101,10 +105,13 @@ module Slopbouncer
         @helpers = helpers.map(&:to_s)
         @tests = []
         @groups = []
+        @skipping = 0
       end
 
       def read
-        visit(@tree.root.parts[0])
+        body = @tree.root.parts[0]
+        @skipping += 1 if marks_set_in?(body)
+        visit(body)
         @tests
       end
 
@@ -116,7 +123,7 @@ module Slopbouncer
         statements.each do |statement|
           case statement.type
           when :def then test(statement) if statement.parts[0].start_with?('test')
-          when :class then inside(statement.parts[0]) { visit(statement.parts[2]) }
+          when :class then inside(statement.parts[0], skipped: marked_skipped?(statement)) { visit(statement.parts[2]) }
           when :if, :while then visit(statement.parts[1]) && visit(statement.parts[2])
           when :for then visit(statement.parts[2]) && visit(statement.parts[3])
           when :with then visit(statement.parts[1])
@@ -130,20 +137,70 @@ module Slopbouncer
         [body, *handlers.map { |handler| handler.parts[2] }, otherwise, final].each { |block| visit(block) }
       end
 
-      def inside(name)
+      def inside(name, skipped: false)
         @groups.push(name)
+        @skipping += 1 if skipped
         yield
       ensure
+        @skipping -= 1 if skipped
         @groups.pop
+      end
+
+      # A test or class is marked to be skipped by a decorator, such as
+      # @pytest.mark.skipif(...) or @unittest.expectedFailure, and a class by
+      # setting pytestmark in its body as well.
+      def marked_skipped?(node)
+        node.parts[3].any? { |decorator| skip_mark?(decorator) } || (node.type == :class && marks_set_in?(node.parts[2]))
+      end
+
+      # pytestmark = pytest.mark.skip(...), alone or in a list, marks every
+      # test in the file or class it is set in.
+      def marks_set_in?(body)
+        body.any? do |statement|
+          next false unless statement.type == :assign && statement.parts[0].any? { |target| name?(target, 'pytestmark') }
+
+          value = statement.parts[1]
+          (%i[list tuple].include?(value.type) ? value.parts[0] : [value]).any? { |mark| skip_mark?(mark) }
+        end
+      end
+
+      def name?(node, name)
+        node.type == :name && node.parts[0] == name
+      end
+
+      # A mark is known by its last name: skip in pytest.mark.skip(reason='flaky').
+      def skip_mark?(mark)
+        mark = mark.parts[0] if mark.type == :call
+        name = mark.parts.last if %i[name attr].include?(mark.type)
+        name.is_a?(String) && name.match?(SKIP_MARK)
+      end
+
+      # A test's body skips it by calling pytest.skip(), self.skipTest() and
+      # their like, or by raising SkipTest.
+      def skips?(node)
+        case node.type
+        when :call then SKIP_CALLS.include?(called_name(node))
+        when :raise
+          raised = node.parts[0]
+          raised = raised.parts[0] if raised&.type == :call
+          !raised.nil? && %i[name attr].include?(raised.type) && raised.parts.last == 'SkipTest'
+        else false
+        end
       end
 
       def test(node)
         name, _takes, body = node.parts
         body = body.drop(1) if docstring?(body.first)
+        asserting = []
+        skipping = false
+        each_node(body) do |inner|
+          asserting << inner if asserts?(inner)
+          skipping ||= skips?(inner)
+        end
         @tests << Test.new(
           name:       [*@groups, name].join(' '),
-          assertions: asserting_in(body).flat_map { |found| assertion(found) },
-          skipped:    false,
+          assertions: asserting.flat_map { |found| assertion(found) },
+          skipped:    skipping || @skipping.positive? || marked_skipped?(node),
           body:       body.empty? ? [] : @tree.lines(body.first.first, node.last),
           hooked:     false,
           form:       PythonSyntax.form(body)
@@ -163,13 +220,6 @@ module Slopbouncer
           part.parts.each { |inner| each_node(inner, &block) }
         when Array then part.each { |inner| each_node(inner, &block) }
         end
-      end
-
-      # The nodes in a test's body that assert something.
-      def asserting_in(body)
-        found = []
-        each_node(body) { |node| found << node if asserts?(node) }
-        found
       end
 
       def asserts?(node)
