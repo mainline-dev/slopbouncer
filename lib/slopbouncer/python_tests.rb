@@ -27,6 +27,19 @@ module Slopbouncer
       e.message
     end
 
+    # The name the reader gives an assertion a project's settings name, so
+    # that assertEqual declared equivalent to a helper is the check
+    # assertEqual is read as.
+    def self.named(name)
+      key = name.delete('_').downcase
+      if Reader::TRUE.include?(key) then 'assert'
+      elsif Reader::FALSE.include?(key) then 'assert not'
+      elsif Reader::COMPARISONS.key?(key) then "assert #{Reader::COMPARISONS.fetch(key)}"
+      elsif Reader::NOTHING.key?(key) then "assert #{Reader::NOTHING.fetch(key)}"
+      else Reader::INSTANCES[key] || Reader::RAISES[key] || Reader::ALIASES[key] || name
+      end
+    end
+
     # Walks the syntax tree, keeping the names of the classes it is inside.
     class Reader
       Node = PythonSyntax::Node
@@ -45,7 +58,11 @@ module Slopbouncer
 
       # Names that assert: assertEqual, assert_called_once_with, failUnless
       # and fail, and pytest's raises and warns.
-      ASSERTS = /\A_*assert(?![a-z])|\A_*fail(?:If|Unless)|\A(?:fail|raises|warns|eq_|ok_)\z/
+      ASSERTS = /\A_*assert(?![a-z])|\A_*fail(?:If|Unless)|\A(?:fail|raises|warns|deprecated_call|eq_|ok_)\z/
+      # What a mock is asked about how it was called.
+      MOCKED = /\Aassert_(?:called|not_called|any_call|has_calls|awaited|not_awaited|any_await|has_awaits)/
+      # Arguments that only word the failure.
+      MESSAGES = %w[msg err_msg].freeze
       # Assertions known by name, each under its name in small letters with
       # no underscores, so assertEqual and nose's assert_equal are one.
       TRUE = %w[asserttrue assert failunless ok].freeze
@@ -69,7 +86,11 @@ module Slopbouncer
       EQUALITY = /(?:equals?|close)\z/
       SIDES = {
         %w[assertregex assertnotregex assertregexpmatches assertnotregexpmatches] => %i[subject expected],
-        %w[assertlogs assertnologs] => %i[expected expected]
+        %w[assertlogs assertnologs assertraisesmessage assertwarnsmessage] => %i[expected expected],
+        %w[assertnumqueries] => %i[expected],
+        %w[assertcontains assertnotcontains assertredirects asserttemplateused asserttemplatenotused assertformerror
+           assertstartswith assertendswith asserthasattr] => %i[subject expected],
+        %w[assertinhtml assertdictcontainssubset] => %i[expected subject]
       }.flat_map { |keys, sides| keys.map { |key| [key, sides] } }.to_h.freeze
       # None, for an assertion that names it without writing it, as
       # assertIsNone does.
@@ -155,8 +176,16 @@ module Slopbouncer
         case node.type
         when :assert then true
         when :call then (name = called_name(node)) && (name.match?(ASSERTS) || @helpers.include?(name))
+        when :raise then failure?(node)
         else false
         end
+      end
+
+      # raise AssertionError('not reached') fails the test as pytest.fail does.
+      def failure?(node)
+        raised = node.parts[0]
+        raised = raised.parts[0] if raised&.type == :call
+        raised&.type == :name && raised.parts[0] == 'AssertionError'
       end
 
       # The name a call is made by: total in total(), and in basket.total().
@@ -172,7 +201,11 @@ module Slopbouncer
       # fails is not part of what it checks. assert paid and sent makes two
       # checks.
       def assertion(node)
-        node.type == :assert ? truths(node, node.parts[0]) : called(node)
+        case node.type
+        when :assert then truths(node, node.parts[0])
+        when :raise then [made(node, 'fail', [], [])]
+        else called(node)
+        end
       end
 
       # An assertion made by calling something. One that unittest or nose
@@ -182,7 +215,7 @@ module Slopbouncer
         name = called_name(node)
         key = name.delete('_').downcase
         plain, keywords = node.parts[1].partition { |argument| argument.type != :keyword }
-        keywords = keywords.reject { |keyword| keyword.parts[0] == 'msg' }
+        keywords = keywords.reject { |keyword| MESSAGES.include?(keyword.parts[0]) }
         return [generic(node, name, key, plain, keywords)] if plain.any? { |argument| %i[star double_star].include?(argument.type) }
 
         if TRUE.include?(key) && plain.any? then truths(node, plain.first)
@@ -192,6 +225,7 @@ module Slopbouncer
         elsif INSTANCES.key?(key) && plain.size >= 2 then [made(node, INSTANCES.fetch(key), plain.first(2), %i[subject expected])]
         elsif RAISES.key?(key) then [raised(node, key, plain, keywords)]
         elsif key == 'fail' then [made(node, 'fail', [], [])]
+        elsif name.match?(MOCKED) && node.parts[0].type == :attr then [mocked(node, name, plain + keywords)]
         else [generic(node, name, key, plain, keywords)]
         end
       end
@@ -205,6 +239,12 @@ module Slopbouncer
         match = keywords.find { |keyword| keyword.parts[0] == 'match' }
         expected += [match.parts[1]] if match
         made(node, RAISES.fetch(key), expected, expected.map { :expected })
+      end
+
+      # What a mock must have been called with: the mock is the thing
+      # checked, and the arguments are what is expected of it.
+      def mocked(node, name, arguments)
+        made(node, name, [node.parts[0].parts[0], *arguments], [:subject, *arguments.map { :expected }])
       end
 
       # Any other assertion: its own name, and its arguments as written.

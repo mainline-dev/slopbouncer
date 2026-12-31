@@ -88,7 +88,7 @@ module Slopbouncer
       # be compared, so the file is read as new and a fix to it goes through.
       was = nil if was && language.tests.unreadable(was)
       [file, Compare.call(file, was ? language.tests.in(was, helpers: helpers) : [],
-        now ? language.tests.in(now, helpers: helpers) : [], equivalents: equivalents)]
+        now ? language.tests.in(now, helpers: helpers) : [], equivalents: language.equivalents(equivalents))]
     end
     results.flat_map { |_file, result| result.findings } + deleted(results) +
       equivalents_changed(changes, base, head) + helpers_changed(changes, base, head, helpers)

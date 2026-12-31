@@ -24,6 +24,12 @@ module Slopbouncer
       def self.among_tests?(path)
         path.end_with?('.rb') && (path.match?(TEST_FILE) || path.match?(TEST_DIRECTORY))
       end
+
+      # The groups of assertion names a project declares equivalent, as the
+      # reader names assertions.
+      def self.equivalents(groups)
+        groups
+      end
     end
 
     # pytest and unittest.
@@ -40,6 +46,10 @@ module Slopbouncer
 
       def self.among_tests?(path)
         test_file?(path)
+      end
+
+      def self.equivalents(groups)
+        groups.map { |group| Array(group).map { |name| PythonTests.named(name.to_s) } }
       end
     end
 
