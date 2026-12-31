@@ -43,6 +43,38 @@ module Slopbouncer
       # their arguments.
       QUESTIONS = %w[startswith endswith issubset issuperset isdisjoint has_key].freeze
 
+      # Names that assert: assertEqual, assert_called_once_with, failUnless
+      # and fail, and pytest's raises and warns.
+      ASSERTS = /\A_*assert(?![a-z])|\A_*fail(?:If|Unless)|\A(?:fail|raises|warns|eq_|ok_)\z/
+      # Assertions known by name, each under its name in small letters with
+      # no underscores, so assertEqual and nose's assert_equal are one.
+      TRUE = %w[asserttrue assert failunless ok].freeze
+      FALSE = %w[assertfalse failif].freeze
+      COMPARISONS = {
+        %w[assertequal assertequals failunlessequal eq assertlistequal assertdictequal asserttupleequal assertsetequal
+           assertsequenceequal assertmultilineequal] => '==',
+        %w[assertnotequal assertnotequals failifequal] => '!=',
+        %w[assertis] => 'is', %w[assertisnot] => 'is not', %w[assertin] => 'in', %w[assertnotin] => 'not in',
+        %w[assertgreater] => '>', %w[assertgreaterequal] => '>=', %w[assertless] => '<', %w[assertlessequal] => '<='
+      }.flat_map { |keys, operator| keys.map { |key| [key, operator] } }.to_h.freeze
+      NOTHING = { 'assertisnone' => 'is', 'assertisnotnone' => 'is not' }.freeze
+      INSTANCES = { 'assertisinstance' => 'assert isinstance', 'assertnotisinstance' => 'assert not isinstance' }.freeze
+      RAISES = { 'assertraises' => 'raises', 'failunlessraises' => 'raises', 'raises' => 'raises', 'assertraisesregex' => 'raises',
+                 'assertraisesregexp' => 'raises', 'assertwarns' => 'warns', 'warns' => 'warns', 'assertwarnsregex' => 'warns' }.freeze
+      # Older names for assertions that are not comparisons.
+      ALIASES = { 'assertalmostequals' => 'assertAlmostEqual', 'failunlessalmostequal' => 'assertAlmostEqual',
+                  'assertnotalmostequals' => 'assertNotAlmostEqual', 'failifalmostequal' => 'assertNotAlmostEqual',
+                  'assertregexpmatches' => 'assertRegex', 'assertnotregexpmatches' => 'assertNotRegex',
+                  'assertitemsequal' => 'assertCountEqual' }.freeze
+      EQUALITY = /(?:equals?|close)\z/
+      SIDES = {
+        %w[assertregex assertnotregex assertregexpmatches assertnotregexpmatches] => %i[subject expected],
+        %w[assertlogs assertnologs] => %i[expected expected]
+      }.flat_map { |keys, sides| keys.map { |key| [key, sides] } }.to_h.freeze
+      # None, for an assertion that names it without writing it, as
+      # assertIsNone does.
+      NONE = Node.new(:const, [:None], -1, -1)
+
       def initialize(tree, helpers)
         @tree = tree
         @helpers = helpers.map(&:to_s)
@@ -115,18 +147,88 @@ module Slopbouncer
       # The nodes in a test's body that assert something.
       def asserting_in(body)
         found = []
-        each_node(body) { |node| found << node if node.type == :assert }
+        each_node(body) { |node| found << node if asserts?(node) }
         found
       end
 
-      # An assert statement. The message it shows when it fails is not part
-      # of what it checks. assert paid and sent makes two checks.
+      def asserts?(node)
+        case node.type
+        when :assert then true
+        when :call then (name = called_name(node)) && (name.match?(ASSERTS) || @helpers.include?(name))
+        else false
+        end
+      end
+
+      # The name a call is made by: total in total(), and in basket.total().
+      def called_name(call)
+        function = call.parts[0]
+        case function.type
+        when :name then function.parts[0]
+        when :attr then function.parts[1]
+        end
+      end
+
+      # The checks a node makes. The message an assertion shows when it
+      # fails is not part of what it checks. assert paid and sent makes two
+      # checks.
       def assertion(node)
-        truths(node, node.parts[0])
+        node.type == :assert ? truths(node, node.parts[0]) : called(node)
+      end
+
+      # An assertion made by calling something. One that unittest or nose
+      # gives a name to is read as the comparison it makes, so that
+      # assertEqual(total, 5) is assert total == 5.
+      def called(node)
+        name = called_name(node)
+        key = name.delete('_').downcase
+        plain, keywords = node.parts[1].partition { |argument| argument.type != :keyword }
+        keywords = keywords.reject { |keyword| keyword.parts[0] == 'msg' }
+        return [generic(node, name, key, plain, keywords)] if plain.any? { |argument| %i[star double_star].include?(argument.type) }
+
+        if TRUE.include?(key) && plain.any? then truths(node, plain.first)
+        elsif FALSE.include?(key) && plain.any? then [truth(node, plain.first, true)]
+        elsif COMPARISONS.key?(key) && plain.size >= 2 then [comparing(node, COMPARISONS.fetch(key), plain[0], plain[1])]
+        elsif NOTHING.key?(key) && plain.any? then [comparing(node, NOTHING.fetch(key), plain[0], NONE)]
+        elsif INSTANCES.key?(key) && plain.size >= 2 then [made(node, INSTANCES.fetch(key), plain.first(2), %i[subject expected])]
+        elsif RAISES.key?(key) then [raised(node, key, plain, keywords)]
+        elsif key == 'fail' then [made(node, 'fail', [], [])]
+        else [generic(node, name, key, plain, keywords)]
+        end
+      end
+
+      # A block or call that must raise, or warn: what it must raise, and
+      # the pattern its message must match if one is given. What is called
+      # is not part of it, so assertRaises(Declined, pay) and
+      # with pytest.raises(Declined): are one check.
+      def raised(node, key, plain, keywords)
+        expected = plain.first(key.include?('regex') ? 2 : 1)
+        match = keywords.find { |keyword| keyword.parts[0] == 'match' }
+        expected += [match.parts[1]] if match
+        made(node, RAISES.fetch(key), expected, expected.map { :expected })
+      end
+
+      # Any other assertion: its own name, and its arguments as written.
+      def generic(node, name, key, plain, keywords)
+        made(node, ALIASES.fetch(key, name), plain + keywords, sides_of(key, plain, keywords))
+      end
+
+      # Which side each argument is on, where the assertion is known. One
+      # named for being equal or close compares its first two arguments, and
+      # what follows says how closely, as places=2 does.
+      def sides_of(key, plain, keywords)
+        compared = if SIDES.key?(key) then SIDES.fetch(key).first(plain.size)
+                   elsif key.match?(EQUALITY) && plain.size >= 2 then equal_sides(plain[0], plain[1])
+                   else return []
+                   end
+        compared + Array.new(plain.size + keywords.size - compared.size, :expected)
+      end
+
+      def equal_sides(left, right)
+        fixed?(left) && !fixed?(right) ? %i[expected subject] : %i[subject expected]
       end
 
       def truths(node, expression)
-        return truth(node, expression) unless expression.type == :and
+        return [truth(node, expression)] unless expression.type == :and
 
         expression.parts.flat_map { |part| truths(part, part) }
       end
@@ -158,9 +260,8 @@ module Slopbouncer
       # the one looked for.
       def comparing(node, operator, left, right, negated = false)
         operator = IDENTITY.fetch(operator, operator) if [left, right].any? { |side| none?(side) }
-        fixed = fixed?(left) && !fixed?(right)
         sides = if MEMBERSHIP.include?(operator) then fixed?(right) && !fixed?(left) ? %i[subject expected] : %i[expected subject]
-                else fixed ? %i[expected subject] : %i[subject expected]
+                else equal_sides(left, right)
                 end
         made(node, "assert#{' not' if negated} #{operator}", [left, right], sides, either_way: SYMMETRIC.include?(operator))
       end
