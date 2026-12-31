@@ -100,6 +100,22 @@ module Slopbouncer
       listed.lines.map(&:chomp)
     end
 
+    # The files matching a pattern that hold any of these words, at a
+    # commit, as staged, or in the working tree when no commit is given.
+    def self.naming(words, revision, pattern)
+      return [] if words.empty?
+
+      where = if revision == STAGED then ['--cached']
+              elsif revision then [revision]
+              else ['--untracked']
+              end
+      wanted = words.flat_map { |word| ['-e', word] }
+      output, error, status = Open3.capture3('git', 'grep', '-l', '-z', '--full-name', '-w', '-F', *wanted, *where, '--', ":(top,glob)**/#{pattern}")
+      raise Error, error.lines.first.to_s.strip unless status.success? || (status.exitstatus == 1 && error.empty?)
+
+      output.split("\0").map { |file| revision && revision != STAGED ? file.delete_prefix("#{revision}:") : file }
+    end
+
     # Outside a repository git answers a diff with its whole help text, so
     # this is asked first.
     def self.repository?

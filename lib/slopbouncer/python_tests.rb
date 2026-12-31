@@ -27,6 +27,20 @@ module Slopbouncer
       e.message
     end
 
+    # The functions a file defines, other than tests, each with what it
+    # parses to: what it takes and what it does, without its description,
+    # its decorators or its types.
+    def self.methods_in(source)
+      found = {}
+      Reader.definitions(PythonSyntax.parse(source).root.parts[0]) do |definition|
+        name, takes, body = definition.parts
+        found[name] = PythonSyntax.form([takes, Reader.described?(body.first) ? body.drop(1) : body]) unless name.start_with?('test')
+      end
+      found
+    rescue PythonSyntax::Error
+      {}
+    end
+
     # The name the reader gives an assertion a project's settings name, so
     # that assertEqual declared equivalent to a helper is the check
     # assertEqual is read as.
@@ -100,17 +114,50 @@ module Slopbouncer
       # assertIsNone does.
       NONE = Node.new(:const, [:None], -1, -1)
 
+      # Every function defined at the top of a file, in its classes, and in
+      # the blocks round them. Functions inside functions are not looked for.
+      def self.definitions(statements, &block)
+        statements.each do |statement|
+          case statement.type
+          when :def then yield statement
+          when :class then definitions(statement.parts[2], &block)
+          else blocks_of(statement).each { |inner| definitions(inner, &block) }
+          end
+        end
+      end
+
+      # The blocks of statements a compound statement holds.
+      def self.blocks_of(statement)
+        case statement.type
+        when :if, :while then statement.parts[1, 2]
+        when :for then statement.parts[2, 2]
+        when :with then [statement.parts[1]]
+        when :try
+          body, handlers, otherwise, final = statement.parts
+          [body, *handlers.map { |handler| handler.parts[2] }, otherwise, final]
+        else []
+        end
+      end
+
+      # A string on its own at the top of a function describes it, as a
+      # comment does.
+      def self.described?(statement)
+        statement&.type == :expr && statement.parts[0].type == :str
+      end
+
       def initialize(tree, helpers)
         @tree = tree
         @helpers = helpers.map(&:to_s)
         @tests = []
         @groups = []
         @skipping = 0
+        @given = []
       end
 
       def read
         body = @tree.root.parts[0]
         @skipping += 1 if marks_set_in?(body)
+        @checking = checking_in(body)
         visit(body)
         @tests
       end
@@ -124,17 +171,29 @@ module Slopbouncer
           case statement.type
           when :def then test(statement) if statement.parts[0].start_with?('test')
           when :class then inside(statement.parts[0], skipped: marked_skipped?(statement)) { visit(statement.parts[2]) }
-          when :if, :while then visit(statement.parts[1]) && visit(statement.parts[2])
-          when :for then visit(statement.parts[2]) && visit(statement.parts[3])
-          when :with then visit(statement.parts[1])
-          when :try then tried(statement)
+          else Reader.blocks_of(statement).each { |block| visit(block) }
           end
         end
       end
 
-      def tried(statement)
-        body, handlers, otherwise, final = statement.parts
-        [body, *handlers.map { |handler| handler.parts[2] }, otherwise, final].each { |block| visit(block) }
+      # The functions in the file, other than tests, that make assertions,
+      # themselves or through another of them. A test that calls one checks
+      # through it.
+      def checking_in(body)
+        waiting = []
+        Reader.definitions(body) { |definition| waiting << definition unless definition.parts[0].start_with?('test') }
+        @checking = []
+        loop do
+          found, waiting = waiting.partition { |definition| asserting?(definition.parts[2]) }
+          return @checking if found.empty?
+
+          @checking |= found.map { |definition| definition.parts[0] }
+        end
+      end
+
+      def asserting?(body)
+        each_node(body) { |node| return true if asserts?(node) }
+        false
       end
 
       def inside(name, skipped: false)
@@ -189,8 +248,9 @@ module Slopbouncer
       end
 
       def test(node)
-        name, _takes, body = node.parts
-        body = body.drop(1) if docstring?(body.first)
+        name, takes, body = node.parts
+        body = body.drop(1) if Reader.described?(body.first)
+        @given = takes.filter_map { |taken| taken.parts[1] } - %w[self cls]
         asserting = []
         skipping = false
         each_node(body) do |inner|
@@ -207,11 +267,6 @@ module Slopbouncer
         )
       end
 
-      # A string on its own at the top of a test describes it, as a comment does.
-      def docstring?(statement)
-        statement&.type == :expr && statement.parts[0].type == :str
-      end
-
       # Every node in some code, outermost first, in the order written.
       def each_node(part, &block)
         case part
@@ -225,10 +280,19 @@ module Slopbouncer
       def asserts?(node)
         case node.type
         when :assert then true
-        when :call then (name = called_name(node)) && (name.match?(ASSERTS) || @helpers.include?(name))
+        when :call then (name = called_name(node)) && (name.match?(ASSERTS) || @helpers.include?(name) || checks_through?(node, name))
         when :raise then failure?(node)
         else false
         end
+      end
+
+      # A call to a function of the file's own that asserts: check_total(5),
+      # or self.check_total(5) for one that is a method.
+      def checks_through?(call, name)
+        return false unless @checking.include?(name)
+
+        function = call.parts[0]
+        function.type == :name || (function.parts[0].type == :name && %w[self cls].include?(function.parts[0].parts[0]))
       end
 
       # raise AssertionError('not reached') fails the test as pytest.fail does.
@@ -406,7 +470,19 @@ module Slopbouncer
       def made(node, method, parts, sides, either_way: false)
         forms = parts.map(&:form)
         Assertion.new(method: method, arguments: parts.map { |part| @tree.text(part) }, source: @tree.text(node),
-          forms: forms, form: [method, *(either_way ? forms.sort_by(&:hash) : forms)], sides: sides, names: [])
+          forms: forms, form: [method, *(either_way ? forms.sort_by(&:hash) : forms)], sides: sides, names: names_in(node))
+      end
+
+      # What an assertion goes through: the functions it calls, and the
+      # fixtures it names, which the test is given as its arguments.
+      def names_in(node)
+        found = []
+        each_node(node) do |inner|
+          if inner.type == :call then found << called_name(inner)
+          elsif inner.type == :name && @given.include?(inner.parts[0]) then found << inner.parts[0]
+          end
+        end
+        found.compact
       end
     end
   end

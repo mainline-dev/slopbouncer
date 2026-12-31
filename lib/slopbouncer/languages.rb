@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require_relative 'git'
 require_relative 'ruby_tests'
 require_relative 'python_tests'
 
@@ -35,6 +36,12 @@ module Slopbouncer
       def self.equivalents(groups)
         groups
       end
+
+      # The test files that could hold a test calling one of these names:
+      # all of them.
+      def self.test_files_naming(_names, revision)
+        Git.files(revision).select { |file| test_file?(file) }
+      end
     end
 
     # pytest and unittest.
@@ -62,8 +69,15 @@ module Slopbouncer
         path.match?(NAMED)
       end
 
+      # A file that tests may call into or take fixtures from.
       def self.among_tests?(path)
-        test_file?(path)
+        test_file?(path) || path.match?(FIXTURES)
+      end
+
+      # The test files that mention one of these names. A Python project can
+      # hold thousands of test files, so git is asked which ones to read.
+      def self.test_files_naming(names, revision)
+        Git.naming(names, revision, '*.py').select { |file| test_file?(file) }
       end
 
       def self.equivalents(groups)
