@@ -639,7 +639,12 @@ module Slopbouncer
           node.parts[0].each { |target| bound(target, node.parts[1].form) }
           name = node.parts[0].first.parts[0] if node.parts[0].size == 1 && node.parts[0].first.type == :name
           @set[name] = @set.key?(name) ? nil : node.parts[1] if name
-        when :annotated, :walrus then bound(node.parts[0], node.parts[1].form) if node.parts[1]
+        when :annotated, :walrus
+          return unless node.parts[1]
+
+          bound(node.parts[0], node.parts[1].form)
+          name = node.parts[0].parts[0] if node.type == :annotated && node.parts[0].type == :name
+          @set[name] = @set.key?(name) ? nil : node.parts[1] if name
         when :augmented then bound(node.parts[0], nil)
         when :item then bound(node.parts[1], [:entered, node.parts[0].form]) if node.parts[1]
         when :for, :clause then bound(node.parts[0], [:each, node.parts[1].form])
@@ -846,6 +851,8 @@ module Slopbouncer
       # not total == 5 is total != 5, and so on, so each check has one name
       # however it was written.
       def truth(node, expression, negated = false)
+        return made(node, 'fail', [], []) if expression.type == :const && expression.parts[0] == (negated ? :True : :False)
+
         case expression.type
         when :not then truth(node, expression.parts[0], !negated)
         when :compare then compared(node, expression, negated)

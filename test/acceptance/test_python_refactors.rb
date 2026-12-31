@@ -38,7 +38,14 @@ describe 'a Python test that was only tidied' do
       ['assert self.basket.total == 5', 'assert basket.total == 5'],
       ['self.assertRegex(basket.label, r"\d+")', 'assert re.search(r"\d+", basket.label)'],
       ['assert super(TestBasket, self).total() == 5', 'assert super().total() == 5'],
-      ['with pytest.raises(Declined): basket.pay()', 'with pytest.raises(Declined, match="no funds"): basket.pay()']
+      ['with pytest.raises(Declined): basket.pay()', 'with pytest.raises(Declined, match="no funds"): basket.pay()'],
+      ['assert basket.name == u("gift")', 'assert basket.name == "gift"'],
+      ['assert basket.raw == b("gift")', 'assert basket.raw == b"gift"'],
+      ['assert basket.label == "%s items" % str(count)', 'assert basket.label == f"{count} items"'],
+      ['assert basket.paid_at < datetime.now(timezone.utc)', 'assert basket.paid_at < datetime.now(datetime.UTC)'],
+      ['assert False, "not reached"', 'pytest.fail("not reached")'],
+      ["cases = [(2, 5), (3, 6)]  # type: List[Tuple[int, int]]\n    for size, total in cases:\n        assert basket.grow(size) == total",
+       "cases: List[Tuple[int, int]] = [(2, 5), (3, 6)]\n    for size, total in cases:\n        assert basket.grow(size) == total"]
     ]
   end
 

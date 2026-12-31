@@ -80,7 +80,10 @@ module Slopbouncer
       # reads the same in a class and out of one.
       def attribute
         inner = @parts[0].form
-        inner == SELF ? [:name, @parts[1]] : [:attr, inner, @parts[1]]
+        return [:name, @parts[1]] if inner == SELF
+
+        form = [:attr, inner, @parts[1]]
+        Same::UTC.include?(form) ? [:name, 'UTC'] : form
       end
     end
 
@@ -91,6 +94,10 @@ module Slopbouncer
       # Names Python has kept for what is now OSError.
       NAMES = { 'IOError' => 'OSError', 'EnvironmentError' => 'OSError', 'WindowsError' => 'OSError' }.freeze
       UTF8 = [[:str, 'utf-8'], [:str, 'utf8'], [:str, 'UTF-8'], [:str, 'UTF8']].freeze
+      SIX = [:name, 'six'].freeze
+      # datetime.timezone.utc, which Python 3.11 also calls datetime.UTC.
+      UTC = [[:attr, [:name, 'timezone'], 'utc'], [:attr, [:attr, [:name, 'datetime'], 'timezone'], 'utc'],
+             [:attr, [:name, 'datetime'], 'UTC']].freeze
       EMPTY = { 'dict' => [:dict, []], 'list' => [:list, []], 'tuple' => [:tuple, []] }.freeze
 
       # What a name an import gave another name to was called to begin
@@ -125,6 +132,17 @@ module Slopbouncer
         elsif arguments.size > 1 then nil
         elsif name == 'set' && %i[list tuple].include?(first.first) then [:set, first[1]]
         elsif (name == 'str' && first.first == :str) || (name == 'bytes' && first.first == :bytes) then first
+        else marked(name, first)
+        end
+      end
+
+      # u('gift') and b('gift'), which code written for Python 2 and 3 at
+      # once used for 'gift' and b'gift'.
+      def self.marked(name, text)
+        return unless text.first == :str
+
+        if name == 'u' then text
+        elsif name == 'b' then [:bytes, text[1]]
         end
       end
 
@@ -137,6 +155,7 @@ module Slopbouncer
 
           name == 'encode' && receiver.first == :str ? [:bytes, receiver[1]] : [:call, form[1], []]
         when 'format' then Filling.formatted(receiver[1], arguments) if receiver.first == :str
+        when 'u', 'b' then marked(name, arguments.first) if receiver == SIX && arguments.size == 1
         end
       end
 
@@ -161,7 +180,7 @@ module Slopbouncer
         else [[:field, form, '']]
         end
       end
-      private_class_method :built, :asked, :text?, :pieces
+      private_class_method :built, :marked, :asked, :text?, :pieces
     end
 
     # A string with places filled in, as the text it holds and the
@@ -171,10 +190,19 @@ module Slopbouncer
       def self.of(pieces)
         joined = pieces.each_with_object([]) do |piece, kept|
           if piece.is_a?(String) && kept.last.is_a?(String) then kept[-1] += piece
-          elsif piece != '' then kept << piece
+          elsif piece != '' then kept << shown(piece)
           end
         end
         joined.all?(String) ? [:str, joined.join] : [:filled, joined]
+      end
+
+      # A field filled with str(count) shows what one filled with count does.
+      def self.shown(piece)
+        return piece unless piece.is_a?(Array) && piece[2] == ''
+
+        _, value, = piece
+        wrapped = value.first == :call && value[1] == [:name, 'str'] && value[2].size == 1 && value[2].first.first != :keyword
+        wrapped ? [:field, value[2].first, ''] : piece
       end
 
       # '{} of {}'.format(count, total), with fields numbered, named or
