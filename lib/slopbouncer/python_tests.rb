@@ -97,30 +97,25 @@ module Slopbouncer
     end
 
     # Where a file stops parsing, as "line 3: invalid syntax", or nil when
-    # it parses.
+    # it parses. A file this reader trips over, through a fault of its own,
+    # is reported the same way and not half read: it was not checked.
     def self.unreadable(source)
-      PythonSyntax.parse(source)
+      Reader.new(PythonSyntax.parse(source), []).read
       nil
     rescue PythonSyntax::Error => e
       e.message
+    rescue StandardError, SystemStackError => e
+      "line 1: Slopbouncer could not read this file (#{e.class})"
     end
 
     # The functions a file defines, other than tests, each with what it
     # parses to: what it takes and what it does, without its description,
-    # its decorators or its types.
+    # its decorators or its types, and with each assertion in it read as
+    # the check it makes.
     def self.methods_in(source)
-      found = {}
-      body = PythonSyntax.parse(source).root.parts[0]
-      PythonSyntax::Same.aliases = Reader.aliases_in(body)
-      Reader.definitions(body) do |definition|
-        name, takes, body = definition.parts
-        found[name] = PythonSyntax.form([takes, Reader.described?(body.first) ? body.drop(1) : body]) unless name.start_with?('test')
-      end
-      found
-    rescue PythonSyntax::Error
+      Reader.new(PythonSyntax.parse(source), []).functions
+    rescue PythonSyntax::Error, StandardError, SystemStackError
       {}
-    ensure
-      PythonSyntax::Same.aliases = {}
     end
 
     # The name the reader gives an assertion a project's settings name, so
@@ -289,6 +284,27 @@ module Slopbouncer
         @setting = [@helpers, @checking, @tables.transform_values(&:form), aliases].hash
         visit(body)
         @tests
+      ensure
+        PythonSyntax::Same.aliases = {}
+      end
+
+      # What each function that is not a test takes and does.
+      def functions
+        body = @tree.root.parts[0]
+        PythonSyntax::Same.aliases = Reader.aliases_in(body)
+        @checking = checking_in(body)
+        found = {}
+        Reader.definitions(body) do |definition|
+          name, takes, statements = definition.parts
+          next if name.start_with?('test')
+
+          statements = statements.drop(1) if Reader.described?(statements.first)
+          @given = []
+          @bound = {}
+          examine(statements)
+          found[name] = [PythonSyntax.form(takes), keys(statements, [])]
+        end
+        found
       ensure
         PythonSyntax::Same.aliases = {}
       end
@@ -527,8 +543,16 @@ module Slopbouncer
         body = body.drop(1) if Reader.described?(body.first)
         @given = takes.filter_map { |taken| taken.parts[1] } - %w[self cls]
         @bound = columns_bound(node)
+        skipping = examine(body)
+        Written.new(rows_of(node) + @made.values.flatten, keys(body, []), skipping || marked_skipped?(node))
+      end
+
+      # Reads a body for the assertions in it, kept by the node that makes
+      # each, and for what its variables are set to. Says whether the body
+      # skips the test.
+      def examine(body)
         asserting = []
-        skipping = marked_skipped?(node)
+        skipping = false
         each_node(body) do |inner|
           place(inner)
           bind(inner)
@@ -538,7 +562,7 @@ module Slopbouncer
         @bound.compact!
         @made = {}.compare_by_identity
         asserting.each { |found| @made[found] = assertion(found) }
-        Written.new(rows_of(node) + @made.values.flatten, keys(body, []), skipping)
+        skipping
       end
 
       # What each variable of a test is set to, for a variable set once: by

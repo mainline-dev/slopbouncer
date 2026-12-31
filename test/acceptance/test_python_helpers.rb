@@ -132,3 +132,32 @@ describe 'a Python test that asserts through a function in its own file' do
     assert_includes findings.first['detail'], '1 test asserts'
   end
 end
+
+describe 'a Python helper that was only tidied' do
+  include SlopbouncerDSL
+
+  def checks(check)
+    { 'tests/test_order.py' => <<~PYTHON }
+      class OrderTests(unittest.TestCase):
+          def assertPaid(self, order):
+              #{check}
+
+          def test_paid_by_card(self):
+              self.assertPaid(self.order)
+    PYTHON
+  end
+
+  it 'is not flagged when the assertion in it is written another way that makes the same check' do
+    given checks("self.assertEquals(order.status, 'paid')")
+    change checks('assert order.status == "paid"')
+
+    assert_empty flagged
+  end
+
+  it 'is flagged when the assertion in it expects something else' do
+    given checks("self.assertEquals(order.status, 'paid')")
+    change checks("self.assertEqual(order.status, 'sent')")
+
+    assert_equal [%w[assertPaid helper_changed]], flagged
+  end
+end
