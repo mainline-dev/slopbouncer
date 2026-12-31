@@ -261,12 +261,13 @@ module Slopbouncer
         @tokens = tokens
       end
 
-      # A node as it was written, on one line.
-      def text(node)
+      # A node as it was written, on one line, or everything from one node
+      # to another.
+      def text(node, last = node)
         return node.parts[0].to_s if node.first.negative?
 
         from = @tokens.starts[node.first]
-        to = @tokens.starts[node.last] + @tokens.texts[node.last].bytesize
+        to = @tokens.starts[last.last] + @tokens.texts[last.last].bytesize
         @tokens.source.byteslice(from, to - from).force_encoding(Encoding::UTF_8).scrub.split.join(' ')
       end
 

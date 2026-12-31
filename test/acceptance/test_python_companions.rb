@@ -119,8 +119,8 @@ describe 'the other ways a Python test asserts' do
       ['is_true(basket.paid)', 'assert basket.paid'],
       ['is_(basket.owner, None)', 'assert basket.owner is None'],
       ['ne_(basket.total, 5)', 'assert basket.total != 5'],
-      ["output = check_output(['till'])\n    assert output", "output = check_output(['till', '-v'])\n    assert output"],
-      ["paid = is_true(basket)\n    assert paid", "paid = is_true(till)\n    assert paid"]
+      ["output = check_output(['till'])\n    assert output.strip()", "output = check_output(['till', '-v'])\n    assert output.strip()"],
+      ["paid = is_true(basket)\n    assert paid.at", "paid = is_true(till)\n    assert paid.at"]
     ]
   end
 

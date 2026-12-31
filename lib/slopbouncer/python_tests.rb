@@ -285,6 +285,7 @@ module Slopbouncer
         @chained = {}.compare_by_identity
         @linked = {}.compare_by_identity
         @made = {}.compare_by_identity
+        @blocks = {}.compare_by_identity
         @bound = {}
         @tables = {}
         @set = {}
@@ -473,6 +474,7 @@ module Slopbouncer
           value = node.parts[0]
           value = value.parts[0] if value.type == :await
           @stated[value] = true if value.type == :call
+        when :with then node.parts[0].each { |item| @blocks[item.parts[0]] = node.parts[1] }
         when :call then chain(node) unless @linked.key?(node)
         end
       end
@@ -792,17 +794,30 @@ module Slopbouncer
         end
       end
 
-      # A block or call that must raise, or warn: what it must raise, and
-      # as a check of its own, the pattern its message must match if one is
-      # given. What is called is not part of it, so
-      # assertRaises(Declined, pay) and with pytest.raises(Declined): are
-      # one check.
+      # A block or call that must raise, or warn: what it must raise, what
+      # is run to raise it, and as a check of its own, the pattern its
+      # message must match if one is given. assertRaises(Declined, pay, card)
+      # and with pytest.raises(Declined): pay(card) are one check.
       def raised(node, key, plain, keywords)
         kind = RAISES.fetch(key)
         match = keywords.find { |keyword| keyword.parts[0] == 'match' }&.parts&.last
         match ||= plain[1] if key.include?('regex')
-        [made(node, kind, plain.first(1), plain.first(1).map { :expected }),
-         (made(node, "#{kind} match", [match], %i[expected]) if match)].compact
+        ran, shown = run_to_raise(node, plain.drop(key.include?('regex') ? 2 : 1))
+        expected = plain.first(1)
+        check = Assertion.new(method: kind, arguments: expected.map { |part| @tree.text(part) } + [shown].compact, source: @tree.text(node),
+          forms: expected.map(&:form) + [ran].compact, sides: expected.map { :expected } + [:subject], names: names_in(node), bound: @bound)
+        [check, (made(node, "#{kind} match", [match], %i[expected]) if match)].compact
+      end
+
+      # What must raise: the block under a with, or the function and
+      # arguments handed to the call, read as the call they make.
+      def run_to_raise(node, called)
+        block = @blocks[node]
+        return [PythonSyntax.form(block), @tree.text(block.first, block.last)] if block && !block.empty?
+        return if called.empty?
+
+        function, *arguments = called
+        [[[:expr, [:call, function.form, arguments.map(&:form)]]], "#{@tree.text(function)}(#{arguments.map { |argument| @tree.text(argument) }.join(', ')})"]
       end
 
       # What a mock must have been called with, or the lines some output
@@ -942,10 +957,16 @@ module Slopbouncer
 
       # either_way: the check is the same with its two sides swapped, as
       # total == 5 is 5 == total.
+      #
+      # An argument that is only a name the test sets once, as result and
+      # expected are in assert_frame_equal(result, expected), is read as
+      # what it was set to: the name is the test's own word for it.
       def made(node, method, parts, sides, either_way: false)
+        parts = parts.map { |part| (@set[part.parts[0]] if part.type == :name) || part }
         forms = parts.map(&:form)
         Assertion.new(method: method, arguments: parts.map { |part| @tree.text(part) }, source: @tree.text(node),
-          forms: forms, sides: sides, names: names_in(node) + given_to(parts, sides), bound: @bound, either_way: either_way)
+          forms: forms, sides: sides, names: (names_in(node) + parts.flat_map { |part| names_in(part) } + given_to(parts, sides)).uniq,
+          bound: @bound, either_way: either_way)
       end
 
       # What an assertion goes through: the functions it calls.

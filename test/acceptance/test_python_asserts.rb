@@ -178,3 +178,89 @@ describe 'a Python test in a class' do
     assert_empty flagged
   end
 end
+
+# Python tests often set result and expected first and assert on the two
+# names. A name an assertion is given whole is read as what the test set it
+# to, so an edit to that line is an edit to the assertion.
+describe 'a Python assertion about variables the test sets' do
+  include SlopbouncerDSL
+
+  def frame_test(result: 'frame.groupby("kind").sum()', expected: 'DataFrame({"total": [5]})', frame: 'DataFrame(prices)')
+    { 'tests/test_frame.py' => <<~PYTHON }
+      def test_sums_by_kind(prices):
+          frame = #{frame}
+          result = #{result}
+          expected = #{expected}
+          tm.assert_frame_equal(result, expected)
+          assert len(frame.columns) == 2
+    PYTHON
+  end
+
+  def edited
+    findings.map { |finding| finding.values_at('rule', 'before', 'after') }
+  end
+
+  it 'is flagged when what it expects is set to something else' do
+    given frame_test
+    change frame_test(expected: 'DataFrame({"total": [6]})')
+
+    assert_equal [['expected_value_changed', 'DataFrame({"total": [5]})', 'DataFrame({"total": [6]})']], edited
+  end
+
+  it 'is flagged when the thing it checks is set to something else' do
+    given frame_test
+    change frame_test(result: 'frame.groupby("kind").mean()')
+
+    assert_equal [['subject_changed', 'frame.groupby("kind").sum()', 'frame.groupby("kind").mean()']], edited
+  end
+
+  it 'is not flagged when what changes only sets up the thing it checks' do
+    given frame_test
+    change frame_test(frame: 'DataFrame(prices, copy=True)')
+
+    assert_empty flagged
+  end
+
+  it 'is not flagged when the variables are renamed or done away with' do
+    given frame_test
+    change('tests/test_frame.py' => <<~PYTHON)
+      def test_sums_by_kind(prices):
+          frame = DataFrame(prices)
+          summed = frame.groupby("kind").sum()
+          tm.assert_frame_equal(summed, DataFrame({"total": [5]}))
+          assert len(frame.columns) == 2
+    PYTHON
+
+    assert_empty flagged
+  end
+end
+
+# What a block that must raise does is the thing the check is about.
+describe 'a Python check that something raises' do
+  include SlopbouncerDSL
+
+  def paying(*lines)
+    { 'tests/test_basket.py' => "def test_declined(basket):\n#{lines.map { |line| "    #{line}\n" }.join}" }
+  end
+
+  it 'is flagged when what must raise is edited' do
+    given paying('with pytest.raises(Declined):', '    basket.pay(card)')
+    change paying('with pytest.raises(Declined):', '    basket.pay(cash)')
+
+    assert_equal [['subject_changed', 'basket.pay(card)', 'basket.pay(cash)']], findings.map { |finding| finding.values_at('rule', 'before', 'after') }
+  end
+
+  it 'is not flagged when the block becomes a call, or the call a block' do
+    given paying('with self.assertRaises(Declined):', '    basket.pay(card)')
+    change paying('self.assertRaises(Declined, basket.pay, card)')
+
+    assert_empty flagged
+  end
+
+  it 'is not flagged when a line is added round what must raise' do
+    given paying('with pytest.raises(Declined):', '    basket.pay(card)')
+    change paying('basket.open()', 'with pytest.raises(Declined):', '    basket.pay(card)', 'basket.close()')
+
+    assert_empty flagged
+  end
+end
