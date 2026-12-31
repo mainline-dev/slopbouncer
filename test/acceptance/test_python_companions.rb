@@ -53,6 +53,18 @@ describe 'the other ways a Python test asserts' do
       ['ok_(basket.paid)', 'ok_(basket.sent)', 'subject_changed'],
       ['assert_equal(basket.total, 5)', 'assert_equal(basket.size, 5)', 'subject_changed'],
       ['assert_paid(basket, by="card")', 'assert_paid(basket, by="cash")', 'assertion_changed'],
+      ['result.assertoutcome(passed=1)', 'result.assertoutcome(passed=0)', 'assertion_changed'],
+      ['result.stdout.fnmatch_lines(["*1 passed*"])', 'result.stdout.fnmatch_lines(["*passed*"])', 'expected_value_changed'],
+      ['result.stdout.fnmatch_lines(["*1 passed*"])', 'result.stderr.fnmatch_lines(["*1 passed*"])', 'subject_changed'],
+      ['expect(page.locator("#total")).to_have_text("5")', 'expect(page.locator("#total")).to_have_text("6")', 'expected_value_changed'],
+      ['expect(page.locator("#total")).to_have_text("5")', 'expect(page.locator("#size")).to_have_text("5")', 'subject_changed'],
+      ['assert_that(basket.total).is_equal_to(5)', 'assert_that(basket.total).is_equal_to(6)', 'expected_value_changed'],
+      ['with expect_warnings("no funds"): basket.pay()', 'with expect_warnings("funds"): basket.pay()', 'assertion_changed'],
+      ['is_(basket.owner, None)', 'is_(basket.buyer, None)', 'subject_changed'],
+      ['is_true(basket.paid)', 'is_true(basket.sent)', 'subject_changed'],
+      ['in_("apple", basket.names)', 'in_("pear", basket.names)', 'expected_value_changed'],
+      ['self.check_total(basket, 5)', 'self.check_total(basket, 6)', 'assertion_changed'],
+      ['verify_receipt(basket, "5.00")', 'verify_receipt(basket, "6.00")', 'assertion_changed'],
       ['self.assertPaid(basket, "card")', 'self.assertPaid(basket, "cash")', 'assertion_changed']
     ]
   end
@@ -74,7 +86,11 @@ describe 'the other ways a Python test asserts' do
       ["basket.pay()\n    self.assertContains(response, '5 items')", 'basket.pay()'],
       ["if basket.empty:\n        pytest.fail('nothing in it')", "if basket.empty:\n        pass"],
       ["if basket.empty:\n        raise AssertionError('nothing in it')", "if basket.empty:\n        pass"],
-      ["with pytest.deprecated_call():\n        basket.pay()", 'basket.pay()']
+      ["with pytest.deprecated_call():\n        basket.pay()", 'basket.pay()'],
+      ["basket.pay()\n    expect(page.locator('#total')).to_be_visible()", 'basket.pay()'],
+      ['expect(page.locator("#total")).to_be_visible()', 'expect(page.locator("#total")).not_to_be_visible()'],
+      ["basket.pay()\n    check_receipt(basket)", 'basket.pay()'],
+      ["basket.pay()\n    is_false(basket.empty)", 'basket.pay()']
     ]
   end
 
@@ -99,7 +115,12 @@ describe 'the other ways a Python test asserts' do
       ['with assert_raises(Declined): basket.pay()', 'with pytest.raises(Declined): basket.pay()'],
       ['with py.test.raises(Declined): basket.pay()', 'with pytest.raises(Declined): basket.pay()'],
       ['pytest.fail("not reached")', 'pytest.fail("never reached")'],
-      ['pytest.fail("not reached")', 'raise AssertionError("not reached")']
+      ['pytest.fail("not reached")', 'raise AssertionError("not reached")'],
+      ['is_true(basket.paid)', 'assert basket.paid'],
+      ['is_(basket.owner, None)', 'assert basket.owner is None'],
+      ['ne_(basket.total, 5)', 'assert basket.total != 5'],
+      ["output = check_output(['till'])\n    assert output", "output = check_output(['till', '-v'])\n    assert output"],
+      ["paid = is_true(basket)\n    assert paid", "paid = is_true(till)\n    assert paid"]
     ]
   end
 

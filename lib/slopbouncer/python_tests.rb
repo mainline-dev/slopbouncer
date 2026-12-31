@@ -72,28 +72,40 @@ module Slopbouncer
 
       # Names that assert: assertEqual, assert_called_once_with, failUnless
       # and fail, and pytest's raises and warns.
-      ASSERTS = /\A_*assert(?![a-z])|\A_*fail(?:If|Unless)|\A(?:fail|raises|warns|deprecated_call|eq_|ok_)\z/
+      ASSERTS = /\A_*assert(?!ion)|\A_*fail(?:If|Unless)|\A(?:fail|raises|warns|deprecated_call|eq_|ok_)\z/
+      # Names that assert when the call is a whole statement or what a with
+      # block is given, and may be anything else when it is not: a project's
+      # check_total() and verify_receipt(), expect_warnings(), the short
+      # names SQLAlchemy's tests use, and what pytester asks of output.
+      STATED = /\A_*(?:[Cc]heck|[Vv]erify|[Ee]xpect)(?![a-z])|\A(?:eq|ne|is|is_not|in|not_in|le|lt|ge|gt)_\z|
+                \Ais_(?:true|false|none|not_none|not|instance_of)\z|\Anot_in\z|\A(?:no_)?(?:fnmatch|re_match)_lines?(?:_random)?\z/x
+      # Calls that start a chain which is one assertion: Playwright's
+      # expect(total).to_have_text('5'), assertpy's assert_that(total).is_equal_to(5).
+      CHAINS = /\A(?:expect|assert_that|expect_that)\z/
       # Decorators that switch a test off, or let it fail: skip, skipif,
       # skipIf, skipUnless, skipUnlessDBFeature, xfail, expectedFailure.
       SKIP_MARK = /\Askip|\Axfail\z|\AexpectedFailure\z/i
       SKIP_CALLS = %w[skip skipTest xfail importorskip].freeze
-      # What a mock is asked about how it was called.
-      MOCKED = /\Aassert_(?:called|not_called|any_call|has_calls|awaited|not_awaited|any_await|has_awaits)/
+      # What a mock is asked about how it was called, and what pytester's
+      # output is asked about its lines.
+      ASKED = /\Aassert_(?:called|not_called|any_call|has_calls|awaited|not_awaited|any_await|has_awaits)|
+               \A(?:no_)?(?:fnmatch|re_match)_lines?(?:_random)?\z/x
       # Arguments that only word the failure.
       MESSAGES = %w[msg err_msg].freeze
       # Assertions known by name, each under its name in small letters with
       # no underscores, so assertEqual and nose's assert_equal are one.
-      TRUE = %w[asserttrue assert failunless ok].freeze
-      FALSE = %w[assertfalse failif].freeze
+      TRUE = %w[asserttrue assert failunless ok istrue].freeze
+      FALSE = %w[assertfalse failif isfalse].freeze
       COMPARISONS = {
         %w[assertequal assertequals failunlessequal eq assertlistequal assertdictequal asserttupleequal assertsetequal
            assertsequenceequal assertmultilineequal] => '==',
-        %w[assertnotequal assertnotequals failifequal] => '!=',
-        %w[assertis] => 'is', %w[assertisnot] => 'is not', %w[assertin] => 'in', %w[assertnotin] => 'not in',
-        %w[assertgreater] => '>', %w[assertgreaterequal] => '>=', %w[assertless] => '<', %w[assertlessequal] => '<='
+        %w[assertnotequal assertnotequals failifequal ne] => '!=',
+        %w[assertis is] => 'is', %w[assertisnot isnot] => 'is not', %w[assertin in] => 'in', %w[assertnotin notin] => 'not in',
+        %w[assertgreater gt] => '>', %w[assertgreaterequal ge] => '>=', %w[assertless lt] => '<', %w[assertlessequal le] => '<='
       }.flat_map { |keys, operator| keys.map { |key| [key, operator] } }.to_h.freeze
-      NOTHING = { 'assertisnone' => 'is', 'assertisnotnone' => 'is not' }.freeze
-      INSTANCES = { 'assertisinstance' => 'assert isinstance', 'assertnotisinstance' => 'assert not isinstance' }.freeze
+      NOTHING = { 'assertisnone' => 'is', 'isnone' => 'is', 'assertisnotnone' => 'is not', 'isnotnone' => 'is not' }.freeze
+      INSTANCES = { 'assertisinstance' => 'assert isinstance', 'isinstanceof' => 'assert isinstance',
+                    'assertnotisinstance' => 'assert not isinstance' }.freeze
       RAISES = { 'assertraises' => 'raises', 'failunlessraises' => 'raises', 'raises' => 'raises', 'assertraisesregex' => 'raises',
                  'assertraisesregexp' => 'raises', 'assertwarns' => 'warns', 'warns' => 'warns', 'assertwarnsregex' => 'warns' }.freeze
       # Older names for assertions that are not comparisons.
@@ -152,6 +164,10 @@ module Slopbouncer
         @groups = []
         @skipping = 0
         @given = []
+        @checking = []
+        @stated = {}.compare_by_identity
+        @chained = {}.compare_by_identity
+        @linked = {}.compare_by_identity
       end
 
       def read
@@ -182,7 +198,6 @@ module Slopbouncer
       def checking_in(body)
         waiting = []
         Reader.definitions(body) { |definition| waiting << definition unless definition.parts[0].start_with?('test') }
-        @checking = []
         loop do
           found, waiting = waiting.partition { |definition| asserting?(definition.parts[2]) }
           return @checking if found.empty?
@@ -194,6 +209,40 @@ module Slopbouncer
       def asserting?(body)
         each_node(body) { |node| return true if asserts?(node) }
         false
+      end
+
+      # Notes what can only be told from where a call stands: that it is a
+      # whole statement, or the thing a with block is given, and that it is
+      # the end of a chain such as expect(total).to_have_text('5').
+      def place(node)
+        case node.type
+        when :expr, :item
+          value = node.parts[0]
+          value = value.parts[0] if value.type == :await
+          @stated[value] = true if value.type == :call
+        when :call then chain(node) unless @linked.key?(node)
+        end
+      end
+
+      # A chain is read whole, from the call that starts it, so the calls
+      # inside it are not read a second time.
+      def chain(node)
+        links = [node]
+        inner = node.parts[0]
+        while inner.type == :attr
+          inner = inner.parts[0]
+          break unless inner.type == :call
+
+          return joined(node, inner, links) if called_name(inner)&.match?(CHAINS)
+
+          links << inner
+          inner = inner.parts[0]
+        end
+      end
+
+      def joined(node, start, links)
+        @chained[node] = [start, links.reverse]
+        [start, *links.drop(1)].each { |link| @linked[link] = true }
       end
 
       def inside(name, skipped: false)
@@ -254,6 +303,7 @@ module Slopbouncer
         asserting = []
         skipping = false
         each_node(body) do |inner|
+          place(inner)
           asserting << inner if asserts?(inner)
           skipping ||= skips?(inner)
         end
@@ -280,10 +330,18 @@ module Slopbouncer
       def asserts?(node)
         case node.type
         when :assert then true
-        when :call then (name = called_name(node)) && (name.match?(ASSERTS) || @helpers.include?(name) || checks_through?(node, name))
+        when :call then asserting_call?(node)
         when :raise then failure?(node)
         else false
         end
+      end
+
+      def asserting_call?(node)
+        return false if @linked.key?(node)
+        return true if @chained.key?(node)
+
+        name = called_name(node) or return false
+        name.match?(ASSERTS) || @helpers.include?(name) || checks_through?(node, name) || (@stated.key?(node) && name.match?(STATED))
       end
 
       # A call to a function of the file's own that asserts: check_total(5),
@@ -326,6 +384,8 @@ module Slopbouncer
       # gives a name to is read as the comparison it makes, so that
       # assertEqual(total, 5) is assert total == 5.
       def called(node)
+        return [linked(node)] if @chained.key?(node)
+
         name = called_name(node)
         key = name.delete('_').downcase
         plain, keywords = node.parts[1].partition { |argument| argument.type != :keyword }
@@ -339,7 +399,7 @@ module Slopbouncer
         elsif INSTANCES.key?(key) && plain.size >= 2 then [made(node, INSTANCES.fetch(key), plain.first(2), %i[subject expected])]
         elsif RAISES.key?(key) then [raised(node, key, plain, keywords)]
         elsif key == 'fail' then [made(node, 'fail', [], [])]
-        elsif name.match?(MOCKED) && node.parts[0].type == :attr then [mocked(node, name, plain + keywords)]
+        elsif name.match?(ASKED) && node.parts[0].type == :attr then [asked_of(node, name, plain + keywords)]
         else [generic(node, name, key, plain, keywords)]
         end
       end
@@ -355,10 +415,20 @@ module Slopbouncer
         made(node, RAISES.fetch(key), expected, expected.map { :expected })
       end
 
-      # What a mock must have been called with: the mock is the thing
-      # checked, and the arguments are what is expected of it.
-      def mocked(node, name, arguments)
+      # What a mock must have been called with, or the lines some output
+      # must hold: the mock or the output is the thing checked, and the
+      # arguments are what is expected of it.
+      def asked_of(node, name, arguments)
         made(node, name, [node.parts[0].parts[0], *arguments], [:subject, *arguments.map { :expected }])
+      end
+
+      # expect(total).to_have_text('5'): what expect is given is the thing
+      # checked, and what the calls after it are given is what is expected.
+      def linked(node)
+        start, links = @chained.fetch(node)
+        expected = links.flat_map { |link| link.parts[1] }
+        made(node, [called_name(start), *links.map { |link| called_name(link) }].join(' '), start.parts[1] + expected,
+          start.parts[1].map { :subject } + expected.map { :expected })
       end
 
       # Any other assertion: its own name, and its arguments as written.
