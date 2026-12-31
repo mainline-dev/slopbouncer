@@ -53,11 +53,13 @@ module Slopbouncer
 
     # What a test's own source says: the assertions it makes, its body as a
     # number for each statement, the same for the same statement however it
-    # was written, and whether its body or its decorators skip it. A change
-    # leaves most of a file's tests as they were, so what is read from a
-    # test's source before the change is kept and used again for the same
-    # source after it.
-    Written = Struct.new(:assertions, :body, :skipped)
+    # was written, and whether its body or its decorators skip it. form is
+    # what a change must alter to have touched the test: its whole body, or
+    # for a test that asserts nothing, only the calls it makes, since those
+    # are all it checks. A change leaves most of a file's tests as they
+    # were, so what is read from a test's source before the change is kept
+    # and used again for the same source after it.
+    Written = Struct.new(:assertions, :body, :skipped, :form)
 
     # One test, as Compare reads it.
     class Test
@@ -78,9 +80,8 @@ module Slopbouncer
         @written.body
       end
 
-      # A test's body is already free of how it was written.
       def form
-        @written.body
+        @written.form
       end
     end
 
@@ -168,9 +169,10 @@ module Slopbouncer
       ASSERTS = /\A_*assert(?!ion)|\A_*fail(?:If|Unless)|\A(?:fail|raises|warns|deprecated_call|eq_|ok_)\z/
       # Names that assert when the call is a whole statement or what a with
       # block is given, and may be anything else when it is not: a project's
-      # check_total() and verify_receipt(), expect_warnings(), the short
-      # names SQLAlchemy's tests use, and what pytester asks of output.
-      STATED = /\A_*(?:[Cc]heck|[Vv]erify|[Ee]xpect)(?![a-z])|\A(?:eq|ne|is|is_not|in|not_in|le|lt|ge|gt)_\z|
+      # check_total() and verify_receipt(), expect_warnings() and
+      # raises_declined(), does_not_raise(), the short names SQLAlchemy's
+      # tests use, and what pytester asks of output.
+      STATED = /\A_*(?:[Cc]heck|[Vv]erify|[Ee]xpect|[Rr]aises|[Ww]arns)(?![a-z])|\A(?:does_not_raise|not_raises)\z|\A(?:eq|ne|is|is_not|in|not_in|le|lt|ge|gt)_\z|
                 \Ais_(?:true|false|none|not_none|not|instance_of)\z|\Anot_in\z|\A(?:no_)?(?:fnmatch|re_match)_lines?(?:_random)?\z/x
       # Calls that start a chain which is one assertion: Playwright's
       # expect(total).to_have_text('5'), assertpy's assert_that(total).is_equal_to(5).
@@ -348,7 +350,7 @@ module Slopbouncer
         inside(node.parts[0], skipped: marked_skipped?(node)) do
           rows = rows_of(node)
           if rows.any?
-            @tests << Test.new(name: [*@groups, 'parametrize'].join(' '), written: Written.new(rows, [], false),
+            @tests << Test.new(name: [*@groups, 'parametrize'].join(' '), written: Written.new(rows, [], false, []),
               skipped: false, hooked: false)
           end
           visit(node.parts[2])
@@ -572,7 +574,20 @@ module Slopbouncer
         @given = takes.filter_map { |taken| taken.parts[1] } - %w[self cls]
         @bound = columns_bound(node)
         skipping = examine(body)
-        Written.new(rows_of(node) + @made.values.flatten, keys(body, []), skipping || marked_skipped?(node))
+        assertions = rows_of(node) + @made.values.flatten
+        lines = keys(body, [])
+        Written.new(assertions, lines, skipping || marked_skipped?(node), assertions.empty? ? run_by(body) : lines)
+      end
+
+      # What a test that asserts nothing runs: each call that is a whole
+      # statement, and what each with block is given. It passes when these
+      # do not raise, so they are what a change to it can weaken.
+      def run_by(body)
+        found = []
+        each_node(body) do |inner|
+          found << inner.parts[0].form.hash if inner.type == :item || (inner.type == :expr && inner.parts[0].form.first == :call)
+        end
+        found
       end
 
       # Reads a body for the assertions in it, kept by the node that makes

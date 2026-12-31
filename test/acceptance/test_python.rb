@@ -110,6 +110,38 @@ describe 'a Python test that got weaker' do
   end
 end
 
+# Some Python tests assert nothing on purpose: they pass when the code
+# runs without raising. Such a test is flagged when a change touches what
+# it runs, and not when it touches only what it sets up first.
+describe 'a Python test that asserts nothing' do
+  include SlopbouncerDSL
+
+  def smoke_test(*lines)
+    { 'tests/test_basket.py' => "def test_pays(till):\n#{lines.map { |line| "    #{line}\n" }.join}" }
+  end
+
+  it 'is flagged when a call it makes is edited' do
+    given smoke_test('basket = Basket(2, 3)', 'basket.pay(till)')
+    change smoke_test('basket = Basket(2, 3)', 'basket.pay(till, tip=1)')
+
+    assert_equal [%w[test_pays no_assertions]], flagged
+  end
+
+  it 'is not flagged when only a line that sets something up is edited' do
+    given smoke_test('basket = Basket(2, 3)', 'basket.pay(till)')
+    change smoke_test('basket = Basket(2, 3, currency="AUD")', 'basket.pay(till)')
+
+    assert_empty flagged
+  end
+
+  it 'is read as asserting when it runs something under a block that must raise, or must not' do
+    given smoke_test('with raises_declined(match="no funds"):', '    basket.pay(till)', 'with does_not_raise():', '    basket.open()')
+    change smoke_test('with raises_declined(match="funds"):', '    basket.pay(till)')
+
+    assert_equal [%w[test_pays assertion_changed], %w[test_pays assertion_removed]], flagged
+  end
+end
+
 describe 'what Slopbouncer leaves alone in Python' do
   include SlopbouncerDSL
 

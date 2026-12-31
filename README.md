@@ -287,7 +287,7 @@ A test is a function whose name starts with `test`, at the top of a file or in a
 
 - An `assert` statement of any shape. `assert basket.total == 5` checks `basket.total` and expects `5`. Which side is expected is told from the values: the one written out as a constant, such as a number, a string, `None`, a list of those, a `NAME_IN_CAPITALS` or `pytest.approx(0.3)`, or else the one on the right. For `in`, the value looked for is the one expected. `assert paid and sent` is two checks.
 - unittest's `self.assert...` methods and `self.fail`, under their old names too. Each is read as the comparison it makes, so `self.assertEqual(total, 5)`, `self.assertEquals(total, 5)`, nose's `eq_(total, 5)` and `assert total == 5` are one check, and a test moved from one to another is not flagged.
-- `pytest.raises`, `pytest.warns`, `pytest.deprecated_call`, `pytest.fail`, and `assertRaises` and its family, as a `with` block or a call. `pytest.raises(Declined, match="no funds")` is two checks: that it raises, and what its message matches. `raise AssertionError` and `assert False` fail a test as `pytest.fail` does.
+- `pytest.raises`, `pytest.warns`, `pytest.deprecated_call`, `pytest.fail`, and `assertRaises` and its family, as a `with` block or a call. What must raise is expected, and what the block runs is the thing checked, so `with pytest.raises(Declined): basket.pay(card)` and `self.assertRaises(Declined, basket.pay, card)` are one check. `pytest.raises(Declined, match="no funds")` is two checks: that it raises, and what its message matches. `raise AssertionError` and `assert False` fail a test as `pytest.fail` does.
 - mock's `assert_called_once_with` and the rest: the mock is the thing checked and the arguments are what is expected.
 - Any other call whose name starts with `assert`: numpy's and pandas' testing helpers, Django's `assertContains` and `assertRedirects`, your own `assert_paid`. One named for being equal or close, such as `assert_allclose` or `assertQuerySetEqual`, compares its first two arguments.
 - A chain from `expect(...)` or `assert_that(...)`, as Playwright's `expect(page).to_have_title("Basket")`.
@@ -296,6 +296,8 @@ A test is a function whose name starts with `test`, at the top of a file or in a
 - A function you name under `assertions` in `.slopbouncer.yml`, by the name it is called by.
 
 The message an assertion shows when it fails, `assert total == 5, "adds up"` or `msg=`, is not part of what it checks. Editing it is not flagged, where for Ruby it is `assertion_changed`.
+
+A name an assertion is given whole is read as what the test set it to. Python tests often set `result` and `expected` and then assert on the two names, as in `tm.assert_frame_equal(result, expected)`, so an edit to the line that sets `expected` is `expected_value_changed`, and one to the line that sets `result` is `subject_changed`, each shown as the value before and after. This holds for a name the test sets once, with `=`. A line that only sets up something the assertion goes on to ask about, as `basket = Basket(2, 3)` does for `assert basket.total == 5`, is set-up, and a change to it is not flagged.
 
 ### Skipping
 
