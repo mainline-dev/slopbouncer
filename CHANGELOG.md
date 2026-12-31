@@ -2,6 +2,18 @@
 
 What changed in each version of Slopbouncer.
 
+## Unreleased
+
+- Python tests are read: pytest and unittest. A change to a Python test file is reported under the same rules as a change to a Ruby one, and the commit hook, the turn-end hook, the plain command, the reasons in commit messages and `.slopbouncer.yml` work on it the same way. A commit that changes Ruby and Python test files reports both. Nothing changes for Ruby files.
+- Python is read by a parser written in Ruby that comes in the gem. Slopbouncer never calls Python, so a machine needs no Python to check a Python project, and the gem installs as before. The parser reads Python 3 up to 3.14 and Python 2.
+- A Python test file is `test_*.py`, `*_test.py`, `*_tests.py`, `tests.py`, or any `.py` file under a `tests` or `test` directory. `conftest.py` is never a test file. A test is a function whose name starts with `test`, at the top of a file or in a class, named with its class as `TestBasket test_total`.
+- In Python an assertion is an `assert` statement, a unittest `self.assert...` method, `pytest.raises` and its like, a mock's `assert_called...`, any other call whose name starts with `assert`, Playwright's `expect(...)` chain, a whole-statement call whose name starts with `check`, `verify` or `expect`, a call to a function in the same file that itself asserts, and any function named in `.slopbouncer.yml`. unittest's methods are read as the comparison they make, so `self.assertEqual(total, 5)` and `assert total == 5` are one check.
+- `skip_added` is reported for Python's skip and xfail decorators, `pytest.skip()` and `self.skipTest()` in a body, `raise SkipTest`, and `pytestmark`.
+- Each row a Python test is parametrized with is read as a check of its own: a row removed is `assertion_removed` and a value edited in one is `expected_value_changed` or `subject_changed`. So is each row of a table a test loops over and asserts about.
+- A changed Python helper is `helper_changed` when assertions call it, and so is a changed fixture that assertions take what they expect from. A fixture that only sets up what is checked is left alone.
+- A Python test rewritten without changing what it checks is not flagged: reformatted, its strings filled in another way, moved between unittest's assertions and `assert`, a variable renamed or pulled out, moved into or out of a class. The README lists what is read as the same.
+- A file's contents are asked of git once in a run, where a changed test file was asked for twice.
+
 ## 0.6.1 - 2026-12-04
 
 - One commit given alone, as in `slopbouncer origin/main`, is read from where the branch left it, as a range is. Before, it was compared with that commit as it is now, so tests added on `main` since the branch began were reported as deleted. The commit messages since then are read too, so a reason given in one of them explains its finding. Work not yet committed has no message.

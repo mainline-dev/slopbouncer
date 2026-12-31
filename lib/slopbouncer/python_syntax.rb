@@ -201,7 +201,7 @@ module Slopbouncer
         return piece unless piece.is_a?(Array) && piece[2] == ''
 
         _, value, = piece
-        wrapped = value.first == :call && value[1] == [:name, 'str'] && value[2].size == 1 && value[2].first.first != :keyword
+        wrapped = value.is_a?(Array) && value.first == :call && value[1] == [:name, 'str'] && value[2].size == 1 && value[2].first.first != :keyword
         wrapped ? [:field, value[2].first, ''] : piece
       end
 

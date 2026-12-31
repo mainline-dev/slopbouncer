@@ -41,7 +41,8 @@ How it works
    staged. Keep test files.
 2. Fetch the old and new contents of each (git show base:path, and
    git show head:path, or git show :path for what is staged).
-3. Parse both into syntax trees.
+3. Parse both into syntax trees: Ruby with Prism, Python with the
+   gem's own parser.
 4. Reduce each tree to a table of tests: name, assertions, expected
    values, subjects and skip markers.
 5. Compare the two tables by test name, and by body for a test that
@@ -115,10 +116,17 @@ Known awkward cases
   differ from the terminal's. Without it the commit goes through,
   marked as not checked.
 
-Where it stands, at 0.6.1
+Where it stands, after 0.6.1
 - Ruby, so it could run on Mainline's history: Minitest, as it blocks
-  or test_ methods, and RSpec. Each added language is a short list of
-  what counts as a test and an assertion.
+  or test_ methods, and RSpec.
+- Python: pytest and unittest, with the assertions of mock, numpy,
+  pandas and Django. It is read by a parser of its own, written in
+  Ruby, so the gem needs no Python on the machine. A second language
+  turned out to be more than a short list of what counts as a test
+  and an assertion: most of the work was in reading the same check
+  written two ways as one check. Rows of parametrized and
+  table-driven tests are read for Python, which for Ruby is still to
+  come. Not yet run inside a Python project.
 - A commit hook: `slopbouncer install` sets up git's commit-msg hook
   wherever core.hooksPath points, adding one line to a shell hook
   the project already has. A hook in another language is left alone,
@@ -132,9 +140,11 @@ Where it stands, at 0.6.1
   stopped, and why the others went through.
 - Turn-end hooks for Claude Code, Cursor, Gemini CLI and Codex, set
   up with `slopbouncer install AGENT --turn-end`.
-- No GitHub app, no report format and no second language yet.
+- No GitHub app and no report format yet.
 
 Later stages
+- Python run in a project of its own for a few weeks, as Ruby was in
+  Mainline, and its limits in the README worked through.
 - TypeScript and Go, and Gherkin step definitions.
 - SARIF output, so GitHub shows findings on the changed lines.
 - A GitHub Action, then a GitHub app that comments on pull requests.

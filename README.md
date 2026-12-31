@@ -3,15 +3,15 @@
 [![Gem version](https://img.shields.io/gem/v/slopbouncer)](https://rubygems.org/gems/slopbouncer)
 [![Test](https://github.com/mainline-dev/slopbouncer/actions/workflows/test.yml/badge.svg)](https://github.com/mainline-dev/slopbouncer/actions/workflows/test.yml)
 
-A commit hook that catches weakened Ruby tests, whoever weakened them.
+A commit hook that catches weakened Ruby and Python tests, whoever weakened them.
 
 A coding agent's job is to make the checks pass. One way is to weaken the check. When a commit weakens an existing test, Slopbouncer stops it until the commit message says which behaviour changed and why. It reads code and never runs it, so it takes a fraction of a second.
 
-Status: in development. It reads Ruby tests today: Minitest, as `it` blocks or `test_` methods, and RSpec.
+Status: in development. It reads Ruby tests: Minitest, as `it` blocks or `test_` methods, and RSpec. It reads Python tests: pytest and unittest. Python is new. It has been run over the history of public projects and not yet inside one, so see [Python](#python) for what it reads and what it still gets wrong.
 
 ## Setting it up
 
-It needs Ruby 3.2 or later and git.
+It needs Ruby 3.2 or later and git. A Python project needs nothing more: Slopbouncer reads Python with a parser of its own and never calls Python, so it does not matter whether the machine that commits has Python, or which one.
 
 ```shell
 gem install slopbouncer
@@ -169,13 +169,14 @@ The turn-end hook remembers what it has shown the agent for the work in hand, an
 | `skip_added` | A test was marked to be skipped or pending |
 | `no_assertions` | A test the change touched asserts nothing |
 | `equivalents_changed` | The assertions declared equivalent in `.slopbouncer.yml` changed, naming each group added or removed |
-| `helper_changed` | A method defined in the tests changed, and tests assert through it. Reported once, with how many tests depend on it |
+| `helper_changed` | A method or function defined in the tests changed, and tests assert through it. Reported once, with how many tests depend on it |
 
 ## What it leaves alone
 
 - New tests added with new code.
 - Tests that gained assertions.
 - A test that was reworded, moved to another file, or both, with its checks unchanged.
+- A Python test rewritten without changing what it checks, as a formatter, a tool that modernises old Python, or a move from unittest to pytest rewrites it (see [Python](#python)).
 - Files that are not tests.
 
 ## Moving tests from one assertion to another
@@ -272,6 +273,82 @@ An expectation is read whole: its subject, its direction and its matcher. For a 
 - A `before`, `after` or `around` hook that makes an expectation is read as a test of its own, named after its group. The specs in that group are not reported as asserting nothing.
 - `should` and `should_not` are read as expectations too.
 
+## Python
+
+Python tests are read by the same rules as Ruby tests, and the commit hook, the turn-end hook, the plain command, the reasons in commit messages and `.slopbouncer.yml` work on them the same way. A commit that changes Ruby and Python test files reports both.
+
+### Which files, and which tests
+
+A Python test file is one named the way pytest and unittest look for tests, `test_basket.py`, `basket_test.py`, `basket_tests.py` or Django's `tests.py`, or any `.py` file under a `tests` or `test` directory. `conftest.py` is never a test file. It holds fixtures and helpers, and so does any file beside the tests that holds no test: deleting one deletes no test, and a change to a function in one is read as a change to a helper (below).
+
+A test is a function whose name starts with `test`, at the top of a file or in a class, `async` or not. A test in a class is named with its class, as `TestBasket test_total`. Any class counts, so a `unittest.TestCase`, a subclass of your own base test case and a plain pytest class are read alike.
+
+### What counts as an assertion
+
+- An `assert` statement of any shape. `assert basket.total == 5` checks `basket.total` and expects `5`. Which side is expected is told from the values: the one written out as a constant, such as a number, a string, `None`, a list of those, a `NAME_IN_CAPITALS` or `pytest.approx(0.3)`, or else the one on the right. For `in`, the value looked for is the one expected. `assert paid and sent` is two checks.
+- unittest's `self.assert...` methods and `self.fail`, under their old names too. Each is read as the comparison it makes, so `self.assertEqual(total, 5)`, `self.assertEquals(total, 5)`, nose's `eq_(total, 5)` and `assert total == 5` are one check, and a test moved from one to another is not flagged.
+- `pytest.raises`, `pytest.warns`, `pytest.deprecated_call`, `pytest.fail`, and `assertRaises` and its family, as a `with` block or a call. `pytest.raises(Declined, match="no funds")` is two checks: that it raises, and what its message matches. `raise AssertionError` and `assert False` fail a test as `pytest.fail` does.
+- mock's `assert_called_once_with` and the rest: the mock is the thing checked and the arguments are what is expected.
+- Any other call whose name starts with `assert`: numpy's and pandas' testing helpers, Django's `assertContains` and `assertRedirects`, your own `assert_paid`. One named for being equal or close, such as `assert_allclose` or `assertQuerySetEqual`, compares its first two arguments.
+- A chain from `expect(...)` or `assert_that(...)`, as Playwright's `expect(page).to_have_title("Basket")`.
+- A call that is a whole statement, or what a `with` block is given, and whose name starts with `check`, `verify` or `expect`, as `check_total(basket, 5)` and `with expect_warnings(...)`. So are pytester's `fnmatch_lines` and its like, and the short names SQLAlchemy's tests use, `is_`, `in_`, `is_true`.
+- A call to a function in the same file that itself makes assertions. Such a function is a helper the tests check through, and needs no naming in `.slopbouncer.yml`.
+- A function you name under `assertions` in `.slopbouncer.yml`, by the name it is called by.
+
+The message an assertion shows when it fails, `assert total == 5, "adds up"` or `msg=`, is not part of what it checks. Editing it is not flagged, where for Ruby it is `assertion_changed`.
+
+### Skipping
+
+`skip_added` is reported for a decorator whose name starts with `skip`, or is `xfail` or `expectedFailure`, on a test or on its class: `@pytest.mark.skip`, `@pytest.mark.skipif(...)`, `@pytest.mark.xfail`, `@unittest.skip`, `@unittest.skipIf`, `@unittest.skipUnless`, `@unittest.expectedFailure`, Django's `@skipUnlessDBFeature`. It is reported for `pytest.skip()`, `pytest.xfail()`, `pytest.importorskip()` and `self.skipTest()` in a test's body, for `raise SkipTest`, and for `pytestmark = pytest.mark.skip(...)` set for a whole file or class. A test renamed so that it no longer starts with `test`, or commented out, is `test_deleted`.
+
+### Parametrized tests and tables
+
+Each row a test is parametrized with is read as a check of its own. A row removed is `assertion_removed`, shown as `parametrize items, expected: ((), 0)`. A value edited in a row is `expected_value_changed` when its column's name says it is what to expect, such as `expected`, `result` or `error`, or when it is the last column and no name says so, and `subject_changed` otherwise. Rows added, reordered or given ids are not flagged, and nor is a column renamed. A row marked `pytest.mark.skip` or `xfail` counts as removed. Rows kept in a list at the top of the file, as in `@pytest.mark.parametrize("items, expected", TOTALS)`, are read from that list. Rows that are worked out when the tests run are read as one value, flagged as `assertion_changed` when its code changes. Rows given to a whole class are reported once, under `TestBasket parametrize`.
+
+A `for` loop over rows written out in the test, or kept in a list or dictionary the test or the file names, is read the same way when the loop makes an assertion, as unittest tests do with `subTest`. A table of more than 200 rows is not read row by row.
+
+### Helpers and fixtures
+
+A function defined among the tests that changed is reported once as `helper_changed` when tests assert through it: when an assertion calls it, as in `assert paid(order)`, or when it is a fixture an assertion takes what it expects from, as `total` is in `assert basket.total == total`. A fixture that only sets up the thing a test checks, as `basket` does there, is set-up, and a change to it is not flagged. A helper whose own assertion is only written another way is not flagged.
+
+### The same test written another way
+
+These are read as the same code, so none of them is flagged:
+
+- White space, line breaks, comments, a test's docstring, brackets round an expression, a trailing comma, and the order of imports.
+- A string's quotes and its `u`, `r` or `f` prefix, strings written side by side or joined with `+`, and a number's underscores, letter case and trailing `L`.
+- A string filled in with `%s`, with `.format()` or as an f-string. `"gift".encode("utf-8")` and `b"gift"`. `dict()` and `{}`, `set([2, 3])` and `{2, 3}`, `str("gift")` and `"gift"`, `IOError` and `OSError`, `super(Basket, self)` and `super()`, `datetime.timezone.utc` and `datetime.UTC`.
+- Type hints on a variable, a parameter or a return value.
+- `total == 5` and `5 == total`. `not total == 5` and `total != 5`. `== None` and `is None`. `type(total) == int` and `type(total) is int`. `key in prices.keys()` and `key in prices`.
+- `self.basket` and `basket`, and `await basket.total()` and `basket.total()`, so a test moved into a class or made `async` reads the same.
+- A name an import gives another name to, as `B` after `from shop import Basket as B`.
+- A variable of the test renamed, pulled out of an assertion or put back in line: `assert till.charge(5).ok` and `charged = till.charge(5)` followed by `assert charged.ok` are one check. A variable given something else to hold is still flagged.
+
+A test that is renamed, moved into or out of a class, or moved to another file is followed by its body, read this way.
+
+### Files that do not parse, and old Python
+
+A test file that does not parse after the change is `unreadable`, reported once with the line, as for Ruby. A file beside the tests that is not named for tests and held none before, such as one kept as broken Python on purpose, is not reported.
+
+The parser reads Python 3 up to 3.14 and Python 2: `print "total"`, `except Declined, error`, backticks, `<>`, `0777` and `ur"..."`. So an old test file, or an old commit, is read and not reported as broken. It is more forgiving than Python itself and does not check that a file would compile.
+
+### Why it does not use Python to read Python
+
+Slopbouncer is a Ruby gem, and the hook has to give the same answer wherever a commit is made. Calling the machine's own `python3` would make that depend on Python being on the `PATH` of whatever commits, and on its version: a file using `match` cannot be parsed by Python 3.9, and a Python 2 file cannot be parsed by any Python 3. A compiled parser would make `gem install` need a compiler. So the parser is written in Ruby and comes in the gem. It was checked against Python's own `ast` module over 11,670 Python files from fifteen public projects, CPython's own library and tests among them: it parsed every file Python 3.13 parsed, and found the same tests in each, with the same number of assertions, calls, names and comparisons in every test, apart from tests that use a `match` or `type` statement, which it reads in its own way.
+
+### What it gets wrong in Python
+
+- A test file is tokenised and parsed in Ruby, which is slower than Ruby's own parser reading Ruby. A commit that changes a few test files of ordinary size takes about as long as it does for Ruby. One that changes hundreds, or files of many thousands of lines, takes seconds.
+- A helper defined in another file, such as a base class's `check_html`, is only known to assert when its name starts with `assert`, `check`, `verify` or `expect`, or you name it in `.slopbouncer.yml`. A test that asserts only through other helpers looks like a test with no assertions, and is reported as `no_assertions` when it is touched.
+- A test that asserts nothing on purpose, because it only has to run without raising, is reported as `no_assertions` when a change touches it, as for Ruby.
+- A test that is renamed and has most of its lines changed in one commit reads as one test deleted and another added.
+- Tests changed to take a fixture in place of a variable they set up themselves, as `c = app.test_client()` gives way to a `client` argument, are reported as `subject_changed`: Slopbouncer cannot know that the fixture gives the test the same thing.
+- Assertions in `setUp`, `tearDown` or a fixture are not read as belonging to the tests they run round.
+- Which side of a comparison is expected is a guess when neither side is a constant.
+- A project's own assertion with a keyword added, such as `check_dtype=False`, is reported as `assertion_removed` and not as an edit.
+- `pytestmark` that parametrizes, `pytest_generate_tests`, and rows built by a function are not read row by row.
+- Only functions whose names start with `test` are tests. A project that has told pytest to collect other names is not read that way.
+
 ## Your own assertion helpers
 
 Slopbouncer counts calls such as `assert_equal`, `refute_nil`, `must_equal` and `expect` as assertions. If your tests assert through helpers of your own, name them in `.slopbouncer.yml` at the root of your repository:
@@ -283,6 +360,8 @@ assertions:
 ```
 
 A test that only calls helpers Slopbouncer has not been told about looks like a test with no assertions.
+
+In Python a helper is named by the name it is called by: `sees_total` covers `sees_total(basket, 5)` and `self.sees_total(5)`. Many Python helpers need no naming (see [Python](#python)).
 
 The file is read as the change has it, like the tests: as staged at commit time, from the last commit of a range, and from the root of the working tree for work not yet committed, wherever in the repository the command runs. A settings file left uncommitted does not change what a range reports.
 
