@@ -90,6 +90,12 @@ module Slopbouncer
         @tokens.source.byteslice(from, to - from).force_encoding(Encoding::UTF_8).scrub.split.join(' ')
       end
 
+      # A node's source exactly as written, as bytes.
+      def written(node)
+        from = @tokens.starts[node.first]
+        @tokens.source.byteslice(from, @tokens.starts[node.last] + @tokens.texts[node.last].bytesize - from)
+      end
+
       # The logical lines between two tokens, each as its tokens with one
       # space between them, so a statement reads the same however it was
       # wrapped and spaced. A comma before a closing bracket is left out.
@@ -123,7 +129,7 @@ module Slopbouncer
 
     # The last few files parsed, so a file asked about twice is read once.
     KEPT = 8
-    @parsed = {}.compare_by_identity
+    @parsed = {}
 
     # The tree for a source file. Raises Error where it stops parsing.
     def self.parse(source)
@@ -136,13 +142,19 @@ module Slopbouncer
       result
     end
 
+    # Reading one file makes a tree of many small pieces, all of them kept.
+    # Ruby would stop to look for garbage among them several times over, so
+    # it is asked to wait until the file is read.
     def self.read(source)
+      waiting = GC.disable
       tokens = Tokens.new(source)
       Tree.new(Parser.new(tokens).file, tokens)
     rescue Stopped => e
       Error.new("line #{(tokens ? tokens.source : Tokens.clean(source)).byteslice(0, e.offset).count("\n") + 1}: #{e.message}")
     rescue SystemStackError
       Error.new('line 1: nested too deeply to read')
+    ensure
+      GC.enable unless waiting
     end
     private_class_method :read
 
@@ -336,8 +348,27 @@ module Slopbouncer
       NAME = /[A-Za-z_\x80-\xff][A-Za-z0-9_\x80-\xff]*/n
       NUMBER = /0[xX][0-9a-fA-F_]+[lL]?|0[oO][0-7_]+[lL]?|0[bB][01_]+[lL]?|
                 (?:[0-9][0-9_]*(?:\.[0-9_]*)?|\.[0-9][0-9_]*)(?:[eE][+-]?[0-9][0-9_]*)?[jJlL]?/xn
-      OPERATOR = %r{\*\*=?|//=?|>>=?|<<=?|\.\.\.|<>|->|[!=<>+\-*/%&|^@:]=|[-+*/%@&|^~<>()\[\]{},:.;=`]}n
+      OPERATOR = %r{\*\*=?|//=?|>>=?|<<=?|\.\.\.|<>|->|[!=<>+\-*/%&|^@:]=|[-+*/%@&|^<>:.=]}n
       PREFIX = /\A(?:[rRuUbBfFtT]|[bBfFtT][rR]|[rR][bBfFtT]|[uU][rR])\z/
+      SPACE = /[ \t\f]+/n
+      COMMENT = /#[^\n]*/n
+      # What a token is, told from its first byte.
+      STARTS = Array.new(256) do |byte|
+        case byte
+        when 65..90, 95, 97..122, 128..255 then :name
+        when 48..57 then :number
+        when 46 then :dot
+        when 34, 39 then :quote
+        when 10 then :line
+        when 35 then :comment
+        when 92 then :continued
+        when 40, 91, 123 then :opener
+        when 41, 93, 125 then :closer
+        when 44, 59, 126, 96 then :alone
+        end
+      end.freeze
+      # The operators that are one byte and never the start of a longer one.
+      SINGLE = '()[]{},;~`'.each_char.to_h { |text| [text.ord, [OPERATORS.fetch(text), text]] }.freeze
       PLAIN = { ["'", false] => /'|\\.|\n/mn, ['"', false] => /"|\\.|\n/mn,
                 ["'", true] => /'''|\\./mn, ['"', true] => /"""|\\./mn }.freeze
 
@@ -385,39 +416,57 @@ module Slopbouncer
           fresh = !line_starts(scanner) if fresh
           next if fresh
 
-          scanner.skip(/[ \t\f]+/n)
-          fresh = token(scanner, scanner.pos, @source.getbyte(scanner.pos))
+          scanner.skip(SPACE)
+          fresh = token(scanner, scanner.pos)
         end
         finish
       end
 
       # Takes one token. Says whether a new logical line starts after it.
-      def token(scanner, start, byte)
-        if byte.nil? then false
-        elsif name_start?(byte) then name(scanner, start)
-        elsif digit?(byte) || (byte == 46 && digit?(@source.getbyte(start + 1))) then add(:num, scanner.scan(NUMBER), start)
-        elsif [34, 39].include?(byte) then string(scanner, start, '')
-        elsif byte == 10 then line_ends(scanner, start)
-        elsif byte == 35 then scanner.skip(/#[^\n]*/n) && false
-        elsif byte == 92 then (scanner.skip(/\\\n/n) or stop(start, 'unexpected character after a line continuation')) && false
-        else operator(scanner, start)
+      def token(scanner, start)
+        case STARTS[@source.getbyte(start) || 0]
+        when :name then name(scanner, start)
+        when :number then add(:num, scanner.scan(NUMBER), start)
+        when :dot then STARTS[@source.getbyte(start + 1) || 0] == :number ? add(:num, scanner.scan(NUMBER), start) : operator(scanner, start)
+        when :quote then string(scanner, start, '')
+        when :line then line_ends(scanner, start)
+        when :comment then scanner.skip(COMMENT) && false
+        when :continued then (scanner.skip(/\\\n/n) or stop(start, 'unexpected character after a line continuation')) && false
+        when :alone then single(scanner, start) && false
+        when :opener then opener(scanner, start)
+        when :closer then closer(scanner, start)
+        else scanner.eos? ? false : operator(scanner, start)
         end
       end
 
-      def name_start?(byte)
-        byte >= 128 || byte == 95 || (byte >= 97 && byte <= 122) || (byte >= 65 && byte <= 90)
+      def single(scanner, start)
+        kind, text = SINGLE.fetch(@source.getbyte(start))
+        scanner.pos = start + 1
+        @kinds << kind
+        @texts << text
+        @starts << start
+        kind
       end
 
-      def digit?(byte)
-        !byte.nil? && byte >= 48 && byte <= 57
+      def opener(scanner, start)
+        @open << [single(scanner, start), start]
+        false
+      end
+
+      def closer(scanner, start)
+        kind = single(scanner, start)
+        stop(start, "unmatched '#{kind}'") unless OPENERS[@open.pop&.first] == kind
+        false
       end
 
       def name(scanner, start)
         text = scanner.scan(NAME)
-        quote = @source.getbyte(scanner.pos)
-        return string(scanner, start, text) if [34, 39].include?(quote) && text.match?(PREFIX)
+        return string(scanner, start, text) if text.bytesize < 3 && STARTS[@source.getbyte(scanner.pos) || 0] == :quote && text.match?(PREFIX)
 
-        add(KEYWORDS[text] || :name, text, start)
+        @kinds << (KEYWORDS[text] || :name)
+        @texts << text
+        @starts << start
+        false
       end
 
       def string(scanner, start, prefix)
@@ -428,10 +477,10 @@ module Slopbouncer
       def operator(scanner, start)
         text = scanner.scan(OPERATOR) or stop(start, 'invalid character')
         kind = OPERATORS.fetch(text) { stop(start, 'invalid syntax') }
-        if OPENERS.key?(kind) then @open << [kind, start]
-        elsif CLOSERS.key?(kind) then stop(start, "unmatched '#{text}'") unless OPENERS[@open.pop&.first] == kind
-        end
-        add(kind, text, start)
+        @kinds << kind
+        @texts << text
+        @starts << start
+        false
       end
 
       # The end of a line ends the statement, unless a bracket is open.

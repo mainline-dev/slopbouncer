@@ -8,8 +8,56 @@ module Slopbouncer
   # marked to be skipped, and its body. A test is a function or method whose
   # name starts with test, as pytest and unittest both find them.
   module PythonTests
-    Test = Struct.new(:name, :assertions, :skipped, :body, :hooked, :form, keyword_init: true)
     Assertion = Struct.new(:method, :arguments, :source, :forms, :form, :sides, :names, keyword_init: true)
+
+    # What a test's own source says: the assertions it makes, its body, and
+    # whether its body or its decorators skip it. A change leaves most of a
+    # file's tests as they were, so what is read from a test's source before
+    # the change is kept and used again for the same source after it.
+    Written = Struct.new(:assertions, :body, :skipped, :statements) do
+      # What the body parses to, worked out when it is asked for: only a
+      # test the change touched is ever asked.
+      def form
+        @form ||= PythonSyntax.form(statements)
+      end
+    end
+
+    # One test, as Compare reads it.
+    class Test
+      attr_reader :name, :skipped, :hooked
+
+      def initialize(name:, written:, skipped:, hooked:)
+        @name = name
+        @written = written
+        @skipped = skipped
+        @hooked = hooked
+      end
+
+      def assertions
+        @written.assertions
+      end
+
+      def body
+        @written.body
+      end
+
+      def form
+        @written.form
+      end
+    end
+
+    # How many tests' sources are kept before the oldest are let go.
+    KEPT = 4000
+    @kept = {}
+
+    # What was read from this source, in this setting, or what the block
+    # reads from it now.
+    def self.kept(key)
+      @kept.fetch(key) do
+        @kept.shift while @kept.size >= KEPT
+        @kept[key] = yield
+      end
+    end
 
     # helpers: the project's own function names that count as assertions.
     def self.in(source, helpers: [])
@@ -179,6 +227,9 @@ module Slopbouncer
         @skipping += 1 if marks_set_in?(body)
         @checking = checking_in(body)
         @tables = tables_in(body)
+        # What a test's source is read in the light of: the same source can
+        # read differently in a file with other helpers and tables.
+        @setting = [@helpers, @checking, @tables.transform_values(&:form)].hash
         visit(body)
         @tests
       end
@@ -204,8 +255,8 @@ module Slopbouncer
         inside(node.parts[0], skipped: marked_skipped?(node)) do
           rows = rows_of(node)
           if rows.any?
-            @tests << Test.new(name: [*@groups, 'parametrize'].join(' '), assertions: rows, skipped: false, body: [],
-              hooked: false, form: PythonSyntax.form(node.parts[3]))
+            @tests << Test.new(name: [*@groups, 'parametrize'].join(' '), written: Written.new(rows, [], false, node.parts[3]),
+              skipped: false, hooked: false)
           end
           visit(node.parts[2])
         end
@@ -393,24 +444,24 @@ module Slopbouncer
       end
 
       def test(node)
-        name, takes, body = node.parts
+        written = PythonTests.kept([@setting, @tree.written(node)]) { written(node) }
+        @tests << Test.new(name: [*@groups, node.parts[0]].join(' '), written: written,
+          skipped: written.skipped || @skipping.positive?, hooked: false)
+      end
+
+      def written(node)
+        _name, takes, body = node.parts
         body = body.drop(1) if Reader.described?(body.first)
         @given = takes.filter_map { |taken| taken.parts[1] } - %w[self cls]
         asserting = []
-        skipping = false
+        skipping = marked_skipped?(node)
         each_node(body) do |inner|
           place(inner)
           asserting << inner if asserts?(inner)
           skipping ||= skips?(inner)
         end
-        @tests << Test.new(
-          name:       [*@groups, name].join(' '),
-          assertions: rows_of(node) + asserting.flat_map { |found| assertion(found) },
-          skipped:    skipping || @skipping.positive? || marked_skipped?(node),
-          body:       body.empty? ? [] : @tree.lines(body.first.first, node.last),
-          hooked:     false,
-          form:       PythonSyntax.form(body)
-        )
+        Written.new(rows_of(node) + asserting.flat_map { |found| assertion(found) },
+          body.empty? ? [] : @tree.lines(body.first.first, node.last), skipping, body)
       end
 
       # Every node in some code, outermost first, in the order written.
