@@ -4,7 +4,7 @@ require 'json'
 require 'yaml'
 require_relative 'slopbouncer/version'
 require_relative 'slopbouncer/git'
-require_relative 'slopbouncer/ruby_tests'
+require_relative 'slopbouncer/languages'
 require_relative 'slopbouncer/compare'
 require_relative 'slopbouncer/explained'
 require_relative 'slopbouncer/agents'
@@ -23,8 +23,8 @@ module Slopbouncer
   #   equivalents: groups of assertion names that make the same check.
   CONFIG = '.slopbouncer.yml'
 
-  TEST_FILE = %r{(\A|/)(test|spec)/.*\.rb\z|(\A|/)(test_[^/]*|[^/]*_(test|spec))\.rb\z}
-  TEST_DIRECTORY = %r{(\A|/)(test|spec)/}
+  TEST_FILE = Languages::Ruby::TEST_FILE
+  TEST_DIRECTORY = Languages::Ruby::TEST_DIRECTORY
 
   # How many findings a coding agent is told about in full.
   TOLD_TO_AN_AGENT = 20
@@ -74,19 +74,21 @@ module Slopbouncer
     changes = Git.changed(base, head)
     results = changes.filter_map do |changed|
       changed = out_of_the_tests(changed)
-      next unless [changed.before_path, changed.after_path].compact.all? { |path| path.match?(TEST_FILE) }
+      paths = [changed.before_path, changed.after_path].compact
+      file = paths.last
+      language = Languages.of(file)
+      next unless language && paths.all? { |path| language.test_file?(path) }
 
       was = Git.show(base, changed.before_path) if changed.before_path
       now = Git.show(head, changed.after_path) if changed.after_path
-      file = changed.after_path || changed.before_path
-      broken = unreadable(file, now)
+      broken = unreadable(file, now, language.tests)
       next [file, broken] if broken
 
       # A version before the change that did not parse held nothing that can
       # be compared, so the file is read as new and a fix to it goes through.
-      was = nil if was && RubyTests.unreadable(was)
-      [file, Compare.call(file, was ? RubyTests.in(was, helpers: helpers) : [], now ? RubyTests.in(now, helpers: helpers) : [],
-        equivalents: equivalents)]
+      was = nil if was && language.tests.unreadable(was)
+      [file, Compare.call(file, was ? language.tests.in(was, helpers: helpers) : [],
+        now ? language.tests.in(now, helpers: helpers) : [], equivalents: equivalents)]
     end
     results.flat_map { |_file, result| result.findings } + deleted(results) +
       equivalents_changed(changes, base, head) + helpers_changed(changes, base, head, helpers)
@@ -98,7 +100,7 @@ module Slopbouncer
   def self.helpers_changed(changes, base, head, helpers)
     read = nil
     every_test = -> { read ||= tests_everywhere(head, helpers) }
-    changes.select { |changed| changed.before_path && changed.after_path&.end_with?('.rb') && in_tests?(changed.after_path) }
+    changes.select { |changed| changed.before_path && changed.after_path && Languages::Ruby.among_tests?(changed.after_path) }
            .flat_map { |changed| changed_helpers(changed, base, head, helpers, every_test) }
   end
 
@@ -136,10 +138,6 @@ module Slopbouncer
     end
   end
 
-  def self.in_tests?(path)
-    path.match?(TEST_FILE) || path.match?(TEST_DIRECTORY)
-  end
-
   # Declaring assertions equivalent quiets Slopbouncer about them, so a
   # change to what is declared is a finding of its own, naming each group of
   # names added and removed.
@@ -166,8 +164,8 @@ module Slopbouncer
   # A test file that does not parse after the change cannot be checked, since
   # what parses is only part of it, so the file is reported once as
   # unreadable, with where it stopped parsing, and nothing else.
-  def self.unreadable(file, now)
-    error = RubyTests.unreadable(now) if now
+  def self.unreadable(file, now, tests)
+    error = tests.unreadable(now) if now
     return unless error
 
     finding = Compare::Finding.new(file: file, test: 'whole file', rule: 'unreadable', detail: "could not be parsed after the change, at #{error}")
@@ -177,7 +175,8 @@ module Slopbouncer
   # A test file moved to where no test is looked for, such as lib/, is read as
   # deleted: its tests no longer run.
   def self.out_of_the_tests(changed)
-    return changed unless changed.before_path&.match?(TEST_FILE) && changed.after_path && !changed.after_path.match?(TEST_FILE)
+    return changed unless changed.before_path && changed.after_path
+    return changed unless Languages.of(changed.before_path) && Languages.of(changed.after_path) != Languages.of(changed.before_path)
 
     Git::Changed.new(before_path: changed.before_path)
   end
@@ -375,5 +374,5 @@ module Slopbouncer
       "#{finding.file}: #{finding.test}: #{finding.rule}: #{what}"
     }.join("\n")
   end
-  private_class_method :range, :explained, :unexplained_shown, :findings_between, :unreadable, :out_of_the_tests, :deleted, :helpers_changed, :changed_helpers, :dependants_of, :tests_everywhere, :in_tests?, :equivalents_changed, :declared, :settings, :said, :help, :printed, :install, :stats, :stop_hook, :working_directory, :hook_input, :to_the_agent
+  private_class_method :range, :explained, :unexplained_shown, :findings_between, :unreadable, :out_of_the_tests, :deleted, :helpers_changed, :changed_helpers, :dependants_of, :tests_everywhere, :equivalents_changed, :declared, :settings, :said, :help, :printed, :install, :stats, :stop_hook, :working_directory, :hook_input, :to_the_agent
 end
