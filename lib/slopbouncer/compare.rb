@@ -133,7 +133,15 @@ module Slopbouncer
     # project has declared their names equivalent and their arguments parse
     # the same.
     def self.same_check?(was, now, equivalents)
-      was.form == now.form || (equivalent?(was.method, now.method, equivalents) && was.forms == now.forms)
+      was.form == now.form || (equivalent?(was.method, now.method, equivalents) && was.forms == now.forms) || same_unfolded?(was, now)
+    end
+
+    # A reader may give an assertion a second form, with each variable in it
+    # replaced by what the test set the variable to. Two assertions that
+    # match in that form make the same check with a variable renamed, pulled
+    # out or put back in line.
+    def self.same_unfolded?(was, now)
+      was.respond_to?(:unfolded) && now.respond_to?(:unfolded) && was.unfolded == now.unfolded
     end
 
     # An RSpec expectation is named for its subject, direction and matcher,
@@ -173,6 +181,6 @@ module Slopbouncer
       differing.first if differing.size == 1
     end
     private_class_method :same_name, :pair, :without, :reworded, :rewritten?, :most_alike, :one_edit?, :likeness, :weaker,
-      :asserts_nothing?, :edited_value, :edited_place, :same_check?, :equivalent?, :declared?, :mark_swapped
+      :asserts_nothing?, :edited_value, :edited_place, :same_check?, :same_unfolded?, :equivalent?, :declared?, :mark_swapped
   end
 end

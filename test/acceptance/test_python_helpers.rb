@@ -3,10 +3,11 @@
 require_relative '../dsl/dsl'
 
 # A Python test can assert through a function of the project's own, as in
-# assert paid(order), or through a fixture, as in assert basket.total == 5
-# where basket comes from conftest.py. When the helper or the fixture
-# changes, every test that asserts through it checks something different,
-# though none of them changed.
+# assert paid(order), or through a fixture that gives it what to expect, as
+# in assert basket.total == total where total comes from conftest.py. When
+# the helper or the fixture changes, every test that asserts through it
+# checks something different, though none of them changed. A fixture that
+# only sets up the thing a test checks is set-up, and is left alone.
 describe 'a Python helper that tests assert through' do
   include SlopbouncerDSL
 
@@ -43,29 +44,37 @@ describe 'a Python helper that tests assert through' do
     assert_empty flagged
   end
 
-  def fixtures(basket)
-    { 'tests/conftest.py' => "import pytest\n\n\n@pytest.fixture\ndef basket():\n    return #{basket}\n\n\n@pytest.fixture\ndef till():\n    return Till()\n" }
+  def fixtures(basket: 'Basket(2, 3)', total: '5')
+    { 'tests/conftest.py' => "import pytest\n\n\n@pytest.fixture\ndef basket():\n    return #{basket}\n\n\n" \
+                             "@pytest.fixture\ndef total():\n    return #{total}\n\n\n@pytest.fixture\ndef sees_total():\n    return lambda basket: #{total}\n" }
   end
 
   def basket_tests
-    { 'tests/test_basket.py' => "def test_total(basket, till):\n    till.open()\n    assert basket.total == 5\n\n\ndef test_size(basket):\n    assert basket.size == 2\n",
-      'tests/test_till.py' => "def test_opens(till):\n    assert till.open()\n" }
+    { 'tests/test_basket.py' => "def test_total(basket, total):\n    assert basket.total == total\n\n\ndef test_twice(basket, total):\n    assert basket.twice == total * 2\n",
+      'tests/test_till.py' => "def test_charges(basket, sees_total):\n    assert sees_total(basket)\n" }
   end
 
-  it 'is flagged when it is a fixture in conftest.py that tests assert about' do
-    given fixtures('Basket(2, 3)').merge(basket_tests)
-    change fixtures('Basket(2, 3, discount=1)')
+  it 'is flagged when it is a fixture that gives tests what they expect, or what they check with' do
+    given fixtures.merge(basket_tests)
+    change fixtures(total: '6')
 
-    assert_equal [%w[basket helper_changed]], flagged
+    assert_equal [%w[total helper_changed], %w[sees_total helper_changed]], flagged
     assert_includes findings.first['detail'], '2 tests'
     assert_equal 'tests/conftest.py', findings.first['file']
   end
 
-  it 'is flagged when it is a fixture in the test file itself' do
-    given('tests/test_basket.py' => "@pytest.fixture\ndef basket():\n    return Basket(2, 3)\n\n\ndef test_total(basket):\n    assert basket.total == 5\n")
-    change('tests/test_basket.py' => "@pytest.fixture\ndef basket():\n    return Basket(5)\n\n\ndef test_total(basket):\n    assert basket.total == 5\n")
+  it 'is not flagged when it is a fixture that only sets up what tests check' do
+    given fixtures.merge(basket_tests)
+    change fixtures(basket: 'Basket(2, 3, currency="AUD")')
 
-    assert_equal [%w[basket helper_changed]], flagged
+    assert_empty flagged
+  end
+
+  it 'is flagged when it is a fixture in the test file itself' do
+    given('tests/test_basket.py' => "@pytest.fixture\ndef total():\n    return 5\n\n\ndef test_total(basket, total):\n    assert basket.total == total\n")
+    change('tests/test_basket.py' => "@pytest.fixture\ndef total():\n    return 6\n\n\ndef test_total(basket, total):\n    assert basket.total == total\n")
+
+    assert_equal [%w[total helper_changed]], flagged
   end
 end
 

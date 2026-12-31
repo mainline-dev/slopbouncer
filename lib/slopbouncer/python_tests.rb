@@ -8,19 +8,48 @@ module Slopbouncer
   # marked to be skipped, and its body. A test is a function or method whose
   # name starts with test, as pytest and unittest both find them.
   module PythonTests
-    Assertion = Struct.new(:method, :arguments, :source, :forms, :form, :sides, :names, keyword_init: true)
+    # One check a test makes. Besides what RubyTests gives an assertion, it
+    # can be asked for its form with each variable of the test replaced by
+    # what the test set it to, so that a check reads the same after a
+    # variable is renamed, pulled out of it or put back in line.
+    class Assertion
+      attr_reader :method, :arguments, :source, :forms, :form, :sides, :names
 
-    # What a test's own source says: the assertions it makes, its body, and
-    # whether its body or its decorators skip it. A change leaves most of a
-    # file's tests as they were, so what is read from a test's source before
-    # the change is kept and used again for the same source after it.
-    Written = Struct.new(:assertions, :body, :skipped, :statements) do
-      # What the body parses to, worked out when it is asked for: only a
-      # test the change touched is ever asked.
-      def form
-        @form ||= PythonSyntax.form(statements)
+      # How far a variable set from another variable is followed.
+      DEPTH = 8
+
+      def initialize(method:, arguments:, source:, forms:, form:, sides:, names:, bound: {})
+        @method = method
+        @arguments = arguments
+        @source = source
+        @forms = forms
+        @form = form
+        @sides = sides
+        @names = names
+        @bound = bound
+      end
+
+      def unfolded
+        @unfolded ||= @bound.empty? ? @form : unfold(@form, 0)
+      end
+
+      private
+
+      def unfold(form, depth)
+        return form unless form.is_a?(Array)
+
+        given = @bound[form[1]] if form.size == 2 && form[0] == :name && depth < DEPTH
+        given ? unfold(given, depth + 1) : form.map { |part| unfold(part, depth) }
       end
     end
+
+    # What a test's own source says: the assertions it makes, its body as a
+    # number for each statement, the same for the same statement however it
+    # was written, and whether its body or its decorators skip it. A change
+    # leaves most of a file's tests as they were, so what is read from a
+    # test's source before the change is kept and used again for the same
+    # source after it.
+    Written = Struct.new(:assertions, :body, :skipped)
 
     # One test, as Compare reads it.
     class Test
@@ -41,8 +70,9 @@ module Slopbouncer
         @written.body
       end
 
+      # A test's body is already free of how it was written.
       def form
-        @written.form
+        @written.body
       end
     end
 
@@ -80,13 +110,17 @@ module Slopbouncer
     # its decorators or its types.
     def self.methods_in(source)
       found = {}
-      Reader.definitions(PythonSyntax.parse(source).root.parts[0]) do |definition|
+      body = PythonSyntax.parse(source).root.parts[0]
+      PythonSyntax::Same.aliases = Reader.aliases_in(body)
+      Reader.definitions(body) do |definition|
         name, takes, body = definition.parts
         found[name] = PythonSyntax.form([takes, Reader.described?(body.first) ? body.drop(1) : body]) unless name.start_with?('test')
       end
       found
     rescue PythonSyntax::Error
       {}
+    ensure
+      PythonSyntax::Same.aliases = {}
     end
 
     # The name the reader gives an assertion a project's settings name, so
@@ -138,6 +172,7 @@ module Slopbouncer
       # skipIf, skipUnless, skipUnlessDBFeature, xfail, expectedFailure.
       SKIP_MARK = /\Askip|\Axfail\z|\AexpectedFailure\z/i
       SKIP_CALLS = %w[skip skipTest xfail importorskip].freeze
+      SKIPPERS = %w[pytest test unittest nose self cls].freeze
       # What a mock is asked about how it was called, and what pytester's
       # output is asked about its lines.
       ASKED = /\Aassert_(?:called|not_called|any_call|has_calls|awaited|not_awaited|any_await|has_awaits)|
@@ -203,6 +238,24 @@ module Slopbouncer
         end
       end
 
+      # The names a file's imports give other names to, each with what it
+      # was called where it came from: B is Basket after
+      # from shop import Basket as B, and cash is money after
+      # import shop.money as cash.
+      def self.aliases_in(statements, found = {})
+        statements.each do |statement|
+          case statement.type
+          when :import, :from
+            statement.parts.last.each do |name|
+              original, given = name.split(' as ', 2)
+              found[given] = original.split('.').last if given && given != original
+            end
+          else blocks_of(statement).each { |inner| aliases_in(inner, found) }
+          end
+        end
+        found
+      end
+
       # A string on its own at the top of a function describes it, as a
       # comment does.
       def self.described?(statement)
@@ -220,18 +273,24 @@ module Slopbouncer
         @stated = {}.compare_by_identity
         @chained = {}.compare_by_identity
         @linked = {}.compare_by_identity
+        @made = {}.compare_by_identity
+        @bound = {}
+        @tables = {}
       end
 
       def read
         body = @tree.root.parts[0]
+        PythonSyntax::Same.aliases = aliases = Reader.aliases_in(body)
         @skipping += 1 if marks_set_in?(body)
         @checking = checking_in(body)
         @tables = tables_in(body)
         # What a test's source is read in the light of: the same source can
-        # read differently in a file with other helpers and tables.
-        @setting = [@helpers, @checking, @tables.transform_values(&:form)].hash
+        # read differently in a file with other helpers, tables and imports.
+        @setting = [@helpers, @checking, @tables.transform_values(&:form), aliases].hash
         visit(body)
         @tests
+      ensure
+        PythonSyntax::Same.aliases = {}
       end
 
       private
@@ -255,7 +314,7 @@ module Slopbouncer
         inside(node.parts[0], skipped: marked_skipped?(node)) do
           rows = rows_of(node)
           if rows.any?
-            @tests << Test.new(name: [*@groups, 'parametrize'].join(' '), written: Written.new(rows, [], false, node.parts[3]),
+            @tests << Test.new(name: [*@groups, 'parametrize'].join(' '), written: Written.new(rows, [], false),
               skipped: false, hooked: false)
           end
           visit(node.parts[2])
@@ -282,22 +341,27 @@ module Slopbouncer
       end
 
       def table(decorator)
-        return [] unless decorator.type == :call && called_name(decorator) == 'parametrize'
+        columns, values, names = parametrized(decorator)
+        return [] unless values
 
-        plain, keywords = decorator.parts[1].partition { |argument| argument.type != :keyword }
-        names = plain[0] || keywords.find { |keyword| keyword.parts[0] == 'argnames' }&.parts&.last
-        values = plain[1] || keywords.find { |keyword| keyword.parts[0] == 'argvalues' }&.parts&.last
-        return [] unless names && values
-
-        columns = columns_of(names)
         label = "parametrize #{columns ? columns.join(', ') : @tree.text(names)}"
         values = @tables.fetch(values.parts[0], values) if values.type == :name
         # Rows that are worked out when the tests run, or too many to compare
         # one with another, are read as one thing that changed or did not.
-        return [made(values, label, [values], [])] unless columns && %i[list tuple].include?(values.type)
+        return [made(values, 'parametrize', [values], [])] unless columns && %i[list tuple].include?(values.type)
         return [] if values.parts[0].size > ROWS
 
         values.parts[0].filter_map { |row| row(row, label, columns) }
+      end
+
+      # The columns and rows a parametrize decorator names, if it is one.
+      def parametrized(decorator)
+        return unless decorator.type == :call && called_name(decorator) == 'parametrize'
+
+        plain, keywords = decorator.parts[1].partition { |argument| argument.type != :keyword }
+        names = plain[0] || keywords.find { |keyword| keyword.parts[0] == 'argnames' }&.parts&.last
+        values = plain[1] || keywords.find { |keyword| keyword.parts[0] == 'argvalues' }&.parts&.last
+        [columns_of(names), values, names] if names && values
       end
 
       # The names a table gives its columns: 'items, expected', or a list
@@ -325,8 +389,8 @@ module Slopbouncer
         lined_up = cells.size == columns.size
         cells = [row] unless lined_up
         forms = cells.map(&:form)
-        Assertion.new(method: label, arguments: cells.map { |cell| @tree.text(cell) }, source: "#{label}: #{@tree.text(row)}",
-          forms: forms, form: [label, *forms], sides: lined_up ? column_sides(columns) : [], names: [])
+        Assertion.new(method: 'parametrize', arguments: cells.map { |cell| @tree.text(cell) }, source: "#{label}: #{@tree.text(row)}",
+          forms: forms, form: ['parametrize', *forms], sides: lined_up ? column_sides(columns) : [], names: [])
       end
 
       def column_sides(columns)
@@ -430,11 +494,20 @@ module Slopbouncer
         name.is_a?(String) && name.match?(SKIP_MARK)
       end
 
+      # skip() on its own, or asked of pytest, unittest or the test case:
+      # anything else with a method called skip is not skipping the test.
+      def skipper?(function)
+        return true if function.type == :name
+
+        asked = function.parts[0]
+        %i[name attr].include?(asked.type) && SKIPPERS.include?(asked.parts.last)
+      end
+
       # A test's body skips it by calling pytest.skip(), self.skipTest() and
       # their like, or by raising SkipTest.
       def skips?(node)
         case node.type
-        when :call then SKIP_CALLS.include?(called_name(node))
+        when :call then SKIP_CALLS.include?(called_name(node)) && skipper?(node.parts[0])
         when :raise
           raised = node.parts[0]
           raised = raised.parts[0] if raised&.type == :call
@@ -453,15 +526,85 @@ module Slopbouncer
         _name, takes, body = node.parts
         body = body.drop(1) if Reader.described?(body.first)
         @given = takes.filter_map { |taken| taken.parts[1] } - %w[self cls]
+        @bound = columns_bound(node)
         asserting = []
         skipping = marked_skipped?(node)
         each_node(body) do |inner|
           place(inner)
+          bind(inner)
           asserting << inner if asserts?(inner)
           skipping ||= skips?(inner)
         end
-        Written.new(rows_of(node) + asserting.flat_map { |found| assertion(found) },
-          body.empty? ? [] : @tree.lines(body.first.first, node.last), skipping, body)
+        @bound.compact!
+        @made = {}.compare_by_identity
+        asserting.each { |found| @made[found] = assertion(found) }
+        Written.new(rows_of(node) + @made.values.flatten, keys(body, []), skipping)
+      end
+
+      # What each variable of a test is set to, for a variable set once: by
+      # =, by with ... as, or by a for loop. One set twice is not followed.
+      def bind(node)
+        case node.type
+        when :assign then node.parts[0].each { |target| bound(target, node.parts[1].form) }
+        when :annotated, :walrus then bound(node.parts[0], node.parts[1].form) if node.parts[1]
+        when :augmented then bound(node.parts[0], nil)
+        when :item then bound(node.parts[1], [:entered, node.parts[0].form]) if node.parts[1]
+        when :for, :clause then bound(node.parts[0], [:each, node.parts[1].form])
+        end
+      end
+
+      def bound(target, value)
+        case target.type
+        when :name
+          name = target.parts[0]
+          @bound[name] = @bound.key?(name) ? nil : value
+        when :tuple, :list
+          target.parts[0].each_with_index { |inner, place| bound(inner, value && [:part, place, value]) }
+        when :star then bound(target.parts[0], value && [:rest, value])
+        end
+      end
+
+      # A value a test is given from its rows is known by the column it
+      # comes from, whatever the column is called.
+      def columns_bound(node)
+        columns = node.parts[3].flat_map { |decorator| parametrized(decorator)&.first || [] }
+        columns.each_with_index.to_h { |column, place| [column.b, [:column, place]] }
+      end
+
+      # A number for each statement of a body, in order: for the check it
+      # makes when it is an assertion, and otherwise for what it parses to.
+      # A block gives a number for its opening line and then those of the
+      # statements in it.
+      def keys(statements, found)
+        statements.each do |statement|
+          case statement.type
+          when :if, :while then opened(statement, [statement.parts[0].form], found)
+          when :for then opened(statement, [statement.parts[0].form, statement.parts[1].form], found)
+          when :with then opened(statement, statement.parts[0].map { |item| key_of(item.parts[0]) }, found)
+          when :try then opened(statement, [], found)
+          when :handler then opened(statement, [PythonSyntax.form(statement.parts[0])], found)
+          when :expr then found << key_of(statement.parts[0]).hash
+          else found << key_of(statement).hash
+          end
+        end
+        found
+      end
+
+      def opened(statement, opening, found)
+        found << [statement.type, opening].hash
+        case statement.type
+        when :handler then keys(statement.parts[2], found)
+        when :try
+          body, handlers, otherwise, final = statement.parts
+          [body, handlers, otherwise, final].each { |block| keys(block, found) }
+        else Reader.blocks_of(statement).each { |block| keys(block, found) }
+        end
+      end
+
+      def key_of(node)
+        node = node.parts[0] if node.type == :await
+        made = @made[node]
+        made ? [:asserts, made.map(&:form)] : node.form
       end
 
       # Every node in some code, outermost first, in the order written.
@@ -544,7 +687,7 @@ module Slopbouncer
         elsif COMPARISONS.key?(key) && plain.size >= 2 then [comparing(node, COMPARISONS.fetch(key), plain[0], plain[1])]
         elsif NOTHING.key?(key) && plain.any? then [comparing(node, NOTHING.fetch(key), plain[0], NONE)]
         elsif INSTANCES.key?(key) && plain.size >= 2 then [made(node, INSTANCES.fetch(key), plain.first(2), %i[subject expected])]
-        elsif RAISES.key?(key) then [raised(node, key, plain, keywords)]
+        elsif RAISES.key?(key) then raised(node, key, plain, keywords)
         elsif key == 'fail' then [made(node, 'fail', [], [])]
         elsif name.match?(ASKED) && node.parts[0].type == :attr then [asked_of(node, name, plain + keywords)]
         else [generic(node, name, key, plain, keywords)]
@@ -552,14 +695,16 @@ module Slopbouncer
       end
 
       # A block or call that must raise, or warn: what it must raise, and
-      # the pattern its message must match if one is given. What is called
-      # is not part of it, so assertRaises(Declined, pay) and
-      # with pytest.raises(Declined): are one check.
+      # as a check of its own, the pattern its message must match if one is
+      # given. What is called is not part of it, so
+      # assertRaises(Declined, pay) and with pytest.raises(Declined): are
+      # one check.
       def raised(node, key, plain, keywords)
-        expected = plain.first(key.include?('regex') ? 2 : 1)
-        match = keywords.find { |keyword| keyword.parts[0] == 'match' }
-        expected += [match.parts[1]] if match
-        made(node, RAISES.fetch(key), expected, expected.map { :expected })
+        kind = RAISES.fetch(key)
+        match = keywords.find { |keyword| keyword.parts[0] == 'match' }&.parts&.last
+        match ||= plain[1] if key.include?('regex')
+        [made(node, kind, plain.first(1), plain.first(1).map { :expected }),
+         (made(node, "#{kind} match", [match], %i[expected]) if match)].compact
       end
 
       # What a mock must have been called with, or the lines some output
@@ -625,16 +770,29 @@ module Slopbouncer
         comparing(node, operator, left, rights.first, negated)
       end
 
-      # One thing compared with another. Comparing with None by == is read
-      # as is None. Which side is expected is told from the values: the one
-      # written out as a constant, or else the one on the right, and for in,
-      # the one looked for.
+      # One thing compared with another. Comparing with None, True or False
+      # by == is read as is, and so is comparing a type(). Which side is
+      # expected is told from the values: the one written out as a constant,
+      # or else the one on the right, and for in, the one looked for.
       def comparing(node, operator, left, right, negated = false)
-        operator = IDENTITY.fetch(operator, operator) if [left, right].any? { |side| none?(side) }
-        sides = if MEMBERSHIP.include?(operator) then fixed?(right) && !fixed?(left) ? %i[subject expected] : %i[expected subject]
-                else equal_sides(left, right)
-                end
+        operator = IDENTITY.fetch(operator, operator) if [left, right].any? { |side| singleton?(side) }
+        if MEMBERSHIP.include?(operator)
+          right = right.parts[0].parts[0] if keys_of?(right)
+          sides = fixed?(right) && !fixed?(left) ? %i[subject expected] : %i[expected subject]
+        else sides = equal_sides(left, right)
+        end
         made(node, "assert#{' not' if negated} #{operator}", [left, right], sides, either_way: SYMMETRIC.include?(operator))
+      end
+
+      # None, True and False, of which there is only one each, and the
+      # type() of something, which is compared by is as well as by ==.
+      def singleton?(node)
+        node.type == :const || (node.type == :call && node.parts[0].type == :name && node.parts[0].parts[0] == 'type')
+      end
+
+      # prices.keys(), which holds what prices holds.
+      def keys_of?(node)
+        node.type == :call && node.parts[1].empty? && node.parts[0].type == :attr && node.parts[0].parts[1] == 'keys'
       end
 
       def chained(node, expression, negated)
@@ -654,14 +812,14 @@ module Slopbouncer
         plain = arguments.none? { |argument| %i[keyword star double_star].include?(argument.type) }
         if plain && function.type == :name && ABOUT.include?(function.parts[0]) && arguments.size == 2
           made(node, "#{prefix} #{function.parts[0]}", arguments, %i[subject expected])
+        elsif plain && function.type == :attr && function.parts[1] == 'has_key' && arguments.size == 1
+          comparing(node, negated ? 'not in' : 'in', arguments.first, function.parts[0])
+        elsif plain && arguments.size == 2 && @tree.text(function) == 're.search'
+          made(node, negated ? 'assertNotRegex' : 'assertRegex', arguments.reverse, %i[subject expected])
         elsif plain && function.type == :attr && QUESTIONS.include?(function.parts[1]) && arguments.any?
           made(node, "#{prefix} .#{function.parts[1]}", [function.parts[0], *arguments], [:subject, *arguments.map { :expected }])
         else made(node, prefix, [expression], %i[subject])
         end
-      end
-
-      def none?(node)
-        node.type == :const && node.parts[0] == :None
       end
 
       # Whether a value is written out in the test: a number, a string,
@@ -687,19 +845,30 @@ module Slopbouncer
       def made(node, method, parts, sides, either_way: false)
         forms = parts.map(&:form)
         Assertion.new(method: method, arguments: parts.map { |part| @tree.text(part) }, source: @tree.text(node),
-          forms: forms, form: [method, *(either_way ? forms.sort_by(&:hash) : forms)], sides: sides, names: names_in(node))
+          forms: forms, form: [method, *(either_way ? forms.sort_by(&:hash) : forms)], sides: sides,
+          names: names_in(node) + given_to(parts, sides), bound: @bound)
       end
 
-      # What an assertion goes through: the functions it calls, and the
-      # fixtures it names, which the test is given as its arguments.
+      # What an assertion goes through: the functions it calls.
       def names_in(node)
         found = []
-        each_node(node) do |inner|
-          if inner.type == :call then found << called_name(inner)
-          elsif inner.type == :name && @given.include?(inner.parts[0]) then found << inner.parts[0]
-          end
-        end
+        each_node(node) { |inner| found << called_name(inner) if inner.type == :call }
         found.compact
+      end
+
+      # The fixtures an assertion takes what it expects from. A test is
+      # given its fixtures as arguments, and one named on the expected side
+      # of an assertion, as total is in assert basket.total == total, is one
+      # the test asserts through. One on the other side only sets up what
+      # is checked.
+      def given_to(parts, sides)
+        return [] if @given.empty?
+
+        found = []
+        parts.zip(sides) do |part, side|
+          each_node(part) { |inner| found << inner.parts[0] if inner.type == :name && @given.include?(inner.parts[0]) } if side == :expected
+        end
+        found
       end
     end
   end

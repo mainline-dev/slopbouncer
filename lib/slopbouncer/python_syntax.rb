@@ -46,21 +46,173 @@ module Slopbouncer
       # expression, a trailing comma, a string's quotes and prefix letters, a
       # number's underscores, and the type a variable is annotated with. Two
       # pieces of code with the same form are the same code written two ways.
+      #
+      # Some things that mean the same are given one form as well, as tools
+      # that modernise Python rewrite one into the other: a string filled in
+      # with %, with format() or as an f-string, dict() and {}, and so on.
       def form
         @form ||= case @type
                   when :str then Literal.string(@parts)
                   when :num then Literal.number(@parts[0])
+                  when :name then [:name, Same.name(@parts[0])]
                   when :annotated then annotated
-                  else [@type, *@parts.map { |part| PythonSyntax.form(part) }]
+                  when :await then @parts[0].form
+                  when :attr then attribute
+                  when :call then Same.call(plain) || plain
+                  when :binary then Same.joined(plain) || plain
+                  else plain
                   end
       end
 
       private
 
+      def plain
+        [@type, *@parts.map { |part| PythonSyntax.form(part) }]
+      end
+
       # total: int = 5 is total = 5 with a type beside it.
       def annotated
         target, value = @parts
         value ? [:assign, [target.form], value.form] : [:declared, target.form]
+      end
+
+      # self.basket in a method is the basket a function is given, so a test
+      # reads the same in a class and out of one.
+      def attribute
+        inner = @parts[0].form
+        inner == SELF ? [:name, @parts[1]] : [:attr, inner, @parts[1]]
+      end
+    end
+
+    SELF = [:name, 'self'].freeze
+
+    # Different spellings of one thing, each given the same form.
+    module Same
+      # Names Python has kept for what is now OSError.
+      NAMES = { 'IOError' => 'OSError', 'EnvironmentError' => 'OSError', 'WindowsError' => 'OSError' }.freeze
+      UTF8 = [[:str, 'utf-8'], [:str, 'utf8'], [:str, 'UTF-8'], [:str, 'UTF8']].freeze
+      EMPTY = { 'dict' => [:dict, []], 'list' => [:list, []], 'tuple' => [:tuple, []] }.freeze
+
+      # What a name an import gave another name to was called to begin
+      # with, for the file being read: Basket for B after
+      # from shop import Basket as B.
+      @aliases = {}
+      class << self
+        attr_accessor :aliases
+      end
+
+      def self.name(name)
+        NAMES[name] || @aliases[name] || name
+      end
+
+      # A call that is another way to write a literal, or to fill in a string.
+      def self.call(form)
+        _, function, arguments = form
+        case function.first
+        when :name then built(function[1], arguments)
+        when :attr then asked(function[1], function[2], arguments, form)
+        end
+      end
+
+      # dict() is {}, dict(apple=2) is {'apple': 2}, set([2, 3]) is {2, 3},
+      # str('gift') is 'gift', and super(Basket, self) is super().
+      def self.built(name, arguments)
+        first = arguments.first
+        if arguments.empty? then EMPTY[name]
+        elsif name == 'super' then [:call, [:name, 'super'], []]
+        elsif name == 'dict' && arguments.all? { |argument| argument.first == :keyword }
+          [:dict, arguments.map { |_, key, value| [[:str, key], value] }]
+        elsif arguments.size > 1 then nil
+        elsif name == 'set' && %i[list tuple].include?(first.first) then [:set, first[1]]
+        elsif (name == 'str' && first.first == :str) || (name == 'bytes' && first.first == :bytes) then first
+        end
+      end
+
+      # 'gift'.encode('utf-8') is b'gift', label.encode('utf-8') is
+      # label.encode(), and '{} items'.format(count) is f'{count} items'.
+      def self.asked(receiver, name, arguments, form)
+        case name
+        when 'encode', 'decode'
+          return unless arguments.empty? || (arguments.size == 1 && UTF8.include?(arguments.first))
+
+          name == 'encode' && receiver.first == :str ? [:bytes, receiver[1]] : [:call, form[1], []]
+        when 'format' then Filling.formatted(receiver[1], arguments) if receiver.first == :str
+        end
+      end
+
+      # Strings joined with + are one string, filled in where a piece is
+      # not text: 'Basket ' + name is f'Basket {name}'. And '%s items' %
+      # count is the same string filled in the old way.
+      def self.joined(form)
+        _, operator, left, right = form
+        if operator == :+ then Filling.of(pieces(left) + pieces(right)) if text?(left) || text?(right)
+        elsif operator == :% && left.first == :str then Filling.percent(left[1], right.first == :tuple ? right[1] : [right])
+        end
+      end
+
+      def self.text?(form)
+        %i[str filled].include?(form.first)
+      end
+
+      def self.pieces(form)
+        case form.first
+        when :str then [form[1]]
+        when :filled then form[1]
+        else [[:field, form, '']]
+        end
+      end
+      private_class_method :built, :asked, :text?, :pieces
+    end
+
+    # A string with places filled in, as the text it holds and the
+    # expressions that fill it, however it was written.
+    module Filling
+      # Text and fields as one form. With no fields it is a plain string.
+      def self.of(pieces)
+        joined = pieces.each_with_object([]) do |piece, kept|
+          if piece.is_a?(String) && kept.last.is_a?(String) then kept[-1] += piece
+          elsif piece != '' then kept << piece
+          end
+        end
+        joined.all?(String) ? [:str, joined.join] : [:filled, joined]
+      end
+
+      # '{} of {}'.format(count, total), with fields numbered, named or
+      # neither. Anything cleverer is left as the call it is.
+      def self.formatted(text, arguments)
+        return if arguments.any? { |argument| %i[star double_star].include?(argument.first) }
+
+        named, placed = arguments.partition { |argument| argument.first == :keyword }
+        named = named.to_h { |_, name, value| [name, value] }
+        count = -1
+        pieces = text.split(/(\{\{|\}\}|\{[^{}]*\})/n).map do |piece|
+          next piece[0] if %w[{{ }}].include?(piece)
+          next piece unless piece.start_with?('{')
+          return nil if piece.include?('}') && piece.count('{}') != 2
+
+          name, shown = piece[1...-1].match(/\A([^!:]*)(.*)\z/mn).captures
+          value = if name.empty? then placed[count += 1]
+                  elsif name.match?(/\A[0-9]+\z/) then placed[name.to_i]
+                  else named[name]
+                  end
+          return nil unless value
+
+          [:field, value, shown.strip]
+        end
+        of(pieces)
+      end
+
+      # '%s of %s' % (count, total). Only %s, %d and %r are read.
+      def self.percent(text, values)
+        count = -1
+        pieces = text.split(/(%.)/mn).map do |piece|
+          next piece unless piece.start_with?('%') && piece.size == 2
+          next '%' if piece == '%%'
+          return nil unless %w[%s %d %r].include?(piece) && (value = values[count += 1])
+
+          [:field, value, piece == '%r' ? '!r' : '']
+        end
+        of(pieces) if count == values.size - 1
       end
     end
 
@@ -185,16 +337,8 @@ module Slopbouncer
           kind = :bytes if prefix.include?('b')
           prefix.match?(/[ft]/) ? fields(content, raw) : [raw ? content : unescape(content)]
         end
-        joined = join(pieces)
-        joined.all?(String) ? [kind, joined.join] : [:filled, joined]
-      end
-
-      def self.join(pieces)
-        pieces.each_with_object([]) do |piece, joined|
-          if piece.is_a?(String) && joined.last.is_a?(String) then joined[-1] += piece
-          elsif piece != '' then joined << piece
-          end
-        end
+        form = Filling.of(pieces)
+        kind == :bytes && form.first == :str ? [:bytes, form.last] : form
       end
 
       # An f-string as the text it holds and the expressions it fills in.
@@ -261,7 +405,7 @@ module Slopbouncer
       def self.decimal(digits)
         Float(digits.sub(/\.(?![0-9])/, '.0').sub(/\A\./, '0.'))
       end
-      private_class_method :join, :fields, :field, :unescape, :coded, :whole, :decimal
+      private_class_method :fields, :field, :unescape, :coded, :whole, :decimal
     end
 
     # Finds where an f-string ends. Since Python 3.12 a field can hold any
