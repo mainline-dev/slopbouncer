@@ -76,9 +76,12 @@ module Slopbouncer
       end
     end
 
-    # How many tests' sources are kept before the oldest are let go.
+    # How many tests' sources are kept before the oldest are let go, and
+    # how many files' functions.
     KEPT = 4000
+    KEPT_FILES = 600
     @kept = {}
+    @functions = {}
 
     # What was read from this source, in this setting, or what the block
     # reads from it now.
@@ -100,7 +103,12 @@ module Slopbouncer
     # it parses. A file this reader trips over, through a fault of its own,
     # is reported the same way and not half read: it was not checked.
     def self.unreadable(source)
-      Reader.new(PythonSyntax.parse(source), []).read
+      reader = Reader.new(PythonSyntax.parse(source), [])
+      reader.read
+      # A changed file is asked about its functions later, when its tree may
+      # have been let go, so they are read from it now.
+      @functions.shift while @functions.size >= KEPT_FILES
+      @functions[source] = reader.functions
       nil
     rescue PythonSyntax::Error => e
       e.message
@@ -113,7 +121,7 @@ module Slopbouncer
     # its decorators or its types, and with each assertion in it read as
     # the check it makes.
     def self.methods_in(source)
-      Reader.new(PythonSyntax.parse(source), []).functions
+      @functions.fetch(source) { Reader.new(PythonSyntax.parse(source), []).functions }
     rescue PythonSyntax::Error, StandardError, SystemStackError
       {}
     end

@@ -279,8 +279,9 @@ module Slopbouncer
     OPENERS = { '(': :')', '[': :']', '{': :'}' }.freeze
     CLOSERS = { ')': true, ']': true, '}': true }.freeze
 
-    # The last few files parsed, so a file asked about twice is read once.
-    KEPT = 8
+    # The last two files parsed, the two sides of a change, so a file asked
+    # about twice is read once.
+    KEPT = 2
     @parsed = {}
 
     # The tree for a source file. Raises Error where it stops parsing.
@@ -294,19 +295,13 @@ module Slopbouncer
       result
     end
 
-    # Reading one file makes a tree of many small pieces, all of them kept.
-    # Ruby would stop to look for garbage among them several times over, so
-    # it is asked to wait until the file is read.
     def self.read(source)
-      waiting = GC.disable
       tokens = Tokens.new(source)
       Tree.new(Parser.new(tokens).file, tokens)
     rescue Stopped => e
       Error.new("line #{(tokens ? tokens.source : Tokens.clean(source)).byteslice(0, e.offset).count("\n") + 1}: #{e.message}")
     rescue SystemStackError
       Error.new('line 1: nested too deeply to read')
-    ensure
-      GC.enable unless waiting
     end
     private_class_method :read
 
