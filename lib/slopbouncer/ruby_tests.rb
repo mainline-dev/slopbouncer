@@ -10,7 +10,10 @@ module Slopbouncer
   module RubyTests
     # hooked: a hook in one of the test's groups makes an assertion for it.
     # form: what the body parses to, however it is written.
-    Test = Struct.new(:name, :assertions, :skipped, :body, :hooked, :form, keyword_init: true)
+    # skips: in how many ways it is kept from running: each skip or pending
+    # in it or beside its name, each group round it that is skipped, and
+    # each if or unless wrapped round it.
+    Test = Struct.new(:name, :assertions, :skipped, :body, :hooked, :form, :skips, keyword_init: true)
     # arguments and source are as written, for showing. forms and form are
     # what the same things parse to, for telling whether anything changed.
     # sides says which side of the assertion each argument is on, :expected
@@ -96,6 +99,7 @@ module Slopbouncer
         @tests = []
         @groups = []
         @skipping = 0
+        @guarding = 0
         @hooked = 0
       end
 
@@ -113,8 +117,18 @@ module Slopbouncer
         when Prism::ClassNode, Prism::ModuleNode then inside(node.constant_path.slice) { visit(node.body) }
         when Prism::DefNode then node.name.start_with?('test_') ? test(node.name.to_s, node.body) : visit(node.body)
         when Prism::CallNode then call(node)
+        when Prism::IfNode, Prism::UnlessNode then guarded { node.compact_child_nodes.each { |child| visit(child) } }
         else node.compact_child_nodes.each { |child| visit(child) }
         end
+      end
+
+      # Tests under an if or an unless, such as if RUBY_VERSION >= '3.2',
+      # or with one hung on their end, run only where it holds.
+      def guarded
+        @guarding += 1
+        yield
+      ensure
+        @guarding -= 1
       end
 
       def call(node)
@@ -211,6 +225,7 @@ module Slopbouncer
           name:       [*@groups, name].join(' '),
           assertions: assertions_in(calls),
           skipped:    skipped || @skipping.positive? || calls.any? { |call| call.receiver.nil? && SKIPS.include?(call.name) },
+          skips:      (skipped ? 1 : 0) + @skipping + @guarding + calls.count { |call| call.receiver.nil? && SKIPS.include?(call.name) },
           body:       body_of(body),
           hooked:     @hooked.positive?,
           form:       Form.of(inner(body))

@@ -179,7 +179,7 @@ The turn-end hook remembers what it has shown the agent for the work in hand, an
 |---|---|---|
 | `assertion_removed` | An assertion is gone from a test that still exists, or was swapped for one that is given less or is about something else | yes |
 | `test_deleted` | A test, or its whole file, was deleted, or the file was moved out of the test directories, where its tests no longer run | yes |
-| `skip_added` | A test was marked to be skipped or pending, or given one more condition to be skipped on | yes |
+| `skip_added` | A test was marked to be skipped or pending, or given one more way to be skipped: another skip, a wider condition, or an `if` wrapped round it. A skip taken away is never flagged | yes |
 | `no_assertions` | A test the change touched asserts nothing | yes |
 | `unreadable` | A test file does not parse after the change, so it could not be checked. Reported once for the file, with the line where parsing stopped. A change that makes a broken file parse again is read as adding its tests | yes |
 | `equivalents_changed` | The assertions declared equivalent in `.slopbouncer.yml` changed, naming each group added or removed | always |
@@ -324,6 +324,7 @@ An expectation is read whole: its subject, its direction and its matcher. For a 
 
 - A spec with no name, such as `it { is_expected.to be_valid }`, is known by its body.
 - `:skip`, `:pending`, `skip: 'reason'` and `pending: 'reason'` beside a spec's or a group's name count as skipping it.
+- Skips are counted, for Minitest and RSpec alike. A test that already had one `skip` and gains another is `skip_added`, and so is one newly under an `if` or `unless`, such as `if RUBY_VERSION >= '3.2'` wrapped round it or `unless windows?` hung on its end. A skip or a guard taken away is never flagged.
 - A `before`, `after` or `around` hook that makes an expectation is read as a test of its own, named after its group. The specs in that group are not reported as asserting nothing.
 - `should` and `should_not` are read as expectations too.
 
@@ -356,6 +357,8 @@ A name an assertion is given whole is read as what the test set it to. Python te
 ### Skipping
 
 `skip_added` is reported for a decorator whose name starts with `skip`, or is `xfail` or `expectedFailure`, on a test or on its class: `@pytest.mark.skip`, `@pytest.mark.skipif(...)`, `@pytest.mark.xfail`, `@unittest.skip`, `@unittest.skipIf`, `@unittest.skipUnless`, `@unittest.expectedFailure`, Django's `@skipUnlessDBFeature`. It is reported for `pytest.skip()`, `pytest.xfail()`, `pytest.importorskip()` and `self.skipTest()` in a test's body, for `raise SkipTest`, and for `pytestmark = pytest.mark.skip(...)` set for a whole file or class. A test renamed so that it no longer starts with `test`, or commented out, is `test_deleted`.
+
+Skips are counted, so a test that was already skipped on one condition and is given another is reported too: a second `skipif` decorator, a condition widened with `or`, one more `pytest.importorskip()`, `pytest.skip()` or `raise SkipTest` at the top of its file, or an `if` wrapped round the test, such as `if sys.version_info >= (3, 8):`. A test with fewer ways to be skipped than before is never flagged, and nor is one whose condition changed without gaining an `or`.
 
 ### Parametrized tests and tables
 

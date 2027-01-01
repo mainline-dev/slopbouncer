@@ -119,9 +119,18 @@ module Slopbouncer
       end
       found = found.zip(lost).map { |edited, assertion| edited || replaced(assertion, gained, finding) }
       mark_swapped(found, gained)
-      found << finding.call('skip_added', detail: 'marked to be skipped') if now.skipped && !was.skipped
+      found << finding.call('skip_added', detail: 'marked to be skipped') if ways_skipped(now) > ways_skipped(was)
       found << finding.call('no_assertions', detail: 'asserts nothing') if asserts_nothing?(now) && was.form != now.form
       found
+    end
+
+    # In how many ways a test is kept from running: skipped outright, on a
+    # condition, or under a guard. A test given one more is run in fewer
+    # places than it was, though it was already skipped in some. A reader
+    # that only says whether a test is skipped counts that as one way.
+    def self.ways_skipped(test)
+      ways = test.skips if test.respond_to?(:skips)
+      ways || (test.skipped ? 1 : 0)
     end
 
     # An assertion that is gone and was not edited. When the test has a new
@@ -207,6 +216,6 @@ module Slopbouncer
       differing.first if differing.size == 1
     end
     private_class_method :same_name, :pair, :without, :reworded, :rewritten?, :most_alike, :one_edit?, :likeness, :weaker,
-      :asserts_nothing?, :edited_value, :edited_place, :same_check?, :same_unfolded?, :equivalent?, :declared?, :mark_swapped, :replaced, :succeeds?, :subjects
+      :asserts_nothing?, :edited_value, :edited_place, :same_check?, :same_unfolded?, :equivalent?, :declared?, :mark_swapped, :replaced, :succeeds?, :subjects, :ways_skipped
   end
 end

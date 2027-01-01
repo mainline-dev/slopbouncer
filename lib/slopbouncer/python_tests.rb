@@ -71,13 +71,17 @@ module Slopbouncer
 
     # One test, as Compare reads it.
     class Test
-      attr_reader :name, :skipped, :hooked
+      attr_reader :name, :skipped, :hooked, :skips
 
-      def initialize(name:, written:, skipped:, hooked:)
+      # skips: in how many ways it is kept from running: each decorator,
+      # call or raise that skips it, each condition joined with or in one,
+      # each skip of its class or file, and each if wrapped round it.
+      def initialize(name:, written:, skipped:, hooked:, skips: 0)
         @name = name
         @written = written
         @skipped = skipped
         @hooked = hooked
+        @skips = skips
       end
 
       def assertions
@@ -303,6 +307,8 @@ module Slopbouncer
         @tests = []
         @groups = []
         @skipping = 0
+        @guarding = 0
+        @file_skips = 0
         @given = []
         @checking = []
         @stated = {}.compare_by_identity
@@ -319,6 +325,7 @@ module Slopbouncer
         body = @tree.root.parts[0]
         PythonSyntax::Same.aliases = aliases = Reader.aliases_in(body)
         @skipping += 1 if marks_set_in?(body)
+        @file_skips = file_skips(body)
         @checking = checking_in(body)
         @tables = tables_in(body)
         # What a test's source is read in the light of: the same source can
@@ -361,9 +368,51 @@ module Slopbouncer
           case statement.type
           when :def then test(statement) if statement.parts[0].start_with?('test')
           when :class then group(statement)
+          when :if then guarded { Reader.blocks_of(statement).each { |block| visit(block) } }
           else Reader.blocks_of(statement).each { |block| visit(block) }
           end
         end
+      end
+
+      # Tests under an if, such as if sys.version_info >= (3, 8):, run only
+      # where it holds.
+      def guarded
+        @guarding += 1
+        yield
+      ensure
+        @guarding -= 1
+      end
+
+      # How many statements at the top of a file skip all of it:
+      # pytest.importorskip('tills'), pytest.skip(..., allow_module_level=True)
+      # and raise SkipTest, on their own or under an if or a try.
+      def file_skips(statements)
+        statements.sum do |statement|
+          case statement.type
+          when :expr, :assign, :annotated
+            value = statement.parts.last
+            value&.type == :call && skips?(value) ? 1 : 0
+          when :raise then skips?(statement) ? 1 : 0
+          when :def, :class then 0
+          else Reader.blocks_of(statement).sum { |block| file_skips(block) }
+          end
+        end
+      end
+
+      # In how many ways a test's decorators skip it. A condition that is
+      # one thing or another counts once for each, so that one widened with
+      # or counts as one more.
+      def ways_marked(node)
+        node.parts[3].sum do |decorator|
+          next 0 unless skip_mark?(decorator)
+
+          condition = decorator.parts[1].find { |argument| argument.type != :keyword } if decorator.type == :call
+          condition ? alternatives(condition) : 1
+        end
+      end
+
+      def alternatives(condition)
+        condition.type == :or ? condition.parts.sum { |part| alternatives(part) } : 1
       end
 
       # A class of tests. Rows it is parametrized with are given to every
@@ -373,7 +422,7 @@ module Slopbouncer
         inside(node.parts[0], skipped: marked_skipped?(node)) do
           rows = @names_only ? [] : rows_of(node)
           if rows.any?
-            @tests << Test.new(name: [*@groups, 'parametrize'].join(' '), written: Written.new(rows, [], false, []),
+            @tests << Test.new(name: [*@groups, 'parametrize'].join(' '), written: Written.new(rows, [], 0, []),
               skipped: false, hooked: false)
           end
           visit(node.parts[2])
@@ -590,7 +639,8 @@ module Slopbouncer
 
         written = PythonTests.kept([@setting, @tree.written(node)]) { written(node) }
         @tests << Test.new(name: [*@groups, node.parts[0]].join(' '), written: written,
-          skipped: written.skipped || @skipping.positive?, hooked: false)
+          skipped: written.skipped.positive? || @skipping.positive?, hooked: false,
+          skips: written.skipped + @skipping + @guarding + @file_skips)
       end
 
       # A test read only for the names its assertions go through.
@@ -599,7 +649,7 @@ module Slopbouncer
         @given = takes.filter_map { |taken| taken.parts[1] } - %w[self cls]
         @bound = {}
         examine(body)
-        Written.new(@made.values.flatten, [], false, [])
+        Written.new(@made.values.flatten, [], 0, [])
       end
 
       def written(node)
@@ -610,7 +660,7 @@ module Slopbouncer
         skipping = examine(body)
         assertions = rows_of(node) + @made.values.flatten
         lines = keys(body, [])
-        Written.new(assertions, lines, skipping || marked_skipped?(node), assertions.empty? ? run_by(body) : lines)
+        Written.new(assertions, lines, skipping + ways_marked(node), assertions.empty? ? run_by(body) : lines)
       end
 
       # What a test that asserts nothing runs: each call that is a whole
@@ -630,14 +680,14 @@ module Slopbouncer
       def examine(body)
         asserting = []
         loops = []
-        skipping = false
+        skipping = 0
         @set = {}
         each_node(body) do |inner|
           place(inner)
           bind(inner)
           asserting << inner if asserts?(inner)
           loops << inner if inner.type == :for
-          skipping ||= skips?(inner)
+          skipping += 1 if skips?(inner)
         end
         @made = {}.compare_by_identity
         asserting.each { |found| @made[found] = assertion(found) }
