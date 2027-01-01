@@ -105,14 +105,14 @@ module Slopbouncer
   # cannot judge such a change, so it asks for it to be looked at.
   def self.helpers_changed(changes, base, head, helpers, held)
     read = {}
-    tests_in = ->(language, file, source = nil) { read[file] ||= tests_at(head, file, language, helpers, source) }
+    through = ->(language, file, source = nil) { read[file] ||= through_at(head, file, language, helpers, source) }
     changes.flat_map do |changed|
       language = Languages.among_tests(changed.after_path) if changed.before_path && changed.after_path
-      language ? changed_helpers(changed, [base, head], helpers, language, tests_in, held) : []
+      language ? changed_helpers(changed, [base, head], helpers, language, through, held) : []
     end
   end
 
-  def self.changed_helpers(changed, range, helpers, language, tests_in, held)
+  def self.changed_helpers(changed, range, helpers, language, through, held)
     base, head = range
     was = language.tests.methods_in(held[[base, changed.before_path]])
     source = held[[head, changed.after_path]]
@@ -120,9 +120,9 @@ module Slopbouncer
     altered = now.keys.select { |name| was.key?(name) && was[name] != now[name] }
     return [] if altered.empty?
 
-    tests = dependants_of(source, altered, head, helpers, language, tests_in)
+    tests = dependants_of(source, altered, head, helpers, language, through)
     altered.filter_map do |name|
-      count = tests.count { |test| test.assertions.any? { |assertion| assertion.names.include?(name) } }
+      count = tests.count { |names| names.include?(name) }
       next if count.zero?
 
       Compare::Finding.new(file: changed.after_path, test: name, rule: 'helper_changed',
@@ -131,20 +131,23 @@ module Slopbouncer
     end
   end
 
-  # The tests that could call a helper: those in its own file when it holds
-  # tests, and otherwise those in every test file that could name it, each
-  # file read once however many helpers changed.
-  def self.dependants_of(source, altered, head, helpers, language, tests_in)
-    own = language.tests.in(source, helpers: helpers)
+  # The tests that could call a helper, each as the names its assertions go
+  # through: those in its own file when it holds tests, and otherwise those
+  # in every test file that names it, each file read once however many
+  # helpers changed. Files are read for those names alone, and asked of git
+  # together, so that a change to a helper a whole suite calls costs about
+  # what any other change does.
+  def self.dependants_of(source, altered, head, helpers, language, through)
+    own = language.tests.through(source, helpers: helpers)
     return own if own.any?
 
     files = language.test_files_naming(altered, head)
     held = language.held(files, head)
-    files.flat_map { |file| tests_in.call(language, file, held[file]) }
+    files.flat_map { |file| through.call(language, file, held[file]) }
   end
 
-  def self.tests_at(head, file, language, helpers, source = nil)
-    language.tests.in(source || Git.show(head, file), helpers: helpers)
+  def self.through_at(head, file, language, helpers, source = nil)
+    language.tests.through(source || Git.show(head, file), helpers: helpers)
   rescue Errno::ENOENT
     []
   end
@@ -430,5 +433,5 @@ module Slopbouncer
       "#{finding.file}: #{finding.test}: #{finding.rule}: #{what}"
     }.join("\n")
   end
-  private_class_method :range, :explained, :unexplained_shown, :findings_between, :unreadable, :out_of_the_tests, :deleted, :helpers_changed, :changed_helpers, :dependants_of, :tests_at, :equivalents_changed, :stops_changed, :parsed, :declared, :settings, :listed, :said, :help, :printed, :install, :stats, :stop_hook, :working_directory, :hook_input, :to_the_agent
+  private_class_method :range, :explained, :unexplained_shown, :findings_between, :unreadable, :out_of_the_tests, :deleted, :helpers_changed, :changed_helpers, :dependants_of, :through_at, :equivalents_changed, :stops_changed, :parsed, :declared, :settings, :listed, :said, :help, :printed, :install, :stats, :stop_hook, :working_directory, :hook_input, :to_the_agent
 end

@@ -116,6 +116,11 @@ module Slopbouncer
       []
     end
 
+    # For each test in a file, the names its assertions go through.
+    def self.through(source, helpers: [])
+      self.in(source, helpers: helpers).map { |test| test.assertions.flat_map(&:names) }
+    end
+
     # Where a file stops parsing, as "line 3: invalid syntax", or nil when
     # it parses. A file this reader trips over, through a fault of its own,
     # is reported the same way and not half read: it was not checked.

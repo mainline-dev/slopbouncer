@@ -38,15 +38,23 @@ module Slopbouncer
       end
 
       # The test files that could hold a test calling one of these names:
-      # all of them.
-      def self.test_files_naming(_names, revision)
-        Git.files(revision).select { |file| test_file?(file) }
+      # those with the name somewhere in them, which git can say without
+      # any being read. A method called in a way that does not spell its
+      # name out, as total= is in basket.total = 5 and [] is in basket[0],
+      # could be called from any of them.
+      def self.test_files_naming(names, revision)
+        spelled = names.map { |name| name.delete_suffix('=') }
+        return Git.files(revision).select { |file| test_file?(file) } unless spelled.all? { |name| name.match?(/\A\w+[?!]?\z/) }
+
+        Git.naming(spelled, revision, '*.rb', whole: false).select { |file| test_file?(file) }
       end
 
-      # What these files hold, where it is worth asking for them together:
-      # for Ruby each is asked for when it is read.
-      def self.held(_files, _revision)
-        {}
+      # What these files hold, asked of git in one go and read as git's
+      # output is read one file at a time.
+      def self.held(files, revision)
+        return {} unless revision
+
+        Git.show_all(revision, files).transform_values { |source| source.force_encoding(Encoding.default_external) }
       end
     end
 

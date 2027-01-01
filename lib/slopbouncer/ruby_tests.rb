@@ -59,6 +59,15 @@ module Slopbouncer
       Reader.new(helpers).read(Prism.parse(source).value)
     end
 
+    # For each test in a file, the names its assertions go through: the
+    # methods they call and the symbols they name. This is all that is
+    # needed to count the tests that assert through a helper, and it is
+    # read without working out what anything parses to, which is most of
+    # the cost of reading a file.
+    def self.through(source, helpers: [])
+      Reader.new(helpers, names_only: true).read(Prism.parse(source).value).map { |test| test.assertions.flat_map(&:names) }
+    end
+
     # Where a file stops parsing, as "line 3: expected an `end`", or nil
     # when it parses.
     def self.unreadable(source)
@@ -80,7 +89,9 @@ module Slopbouncer
 
     # Walks the syntax tree, keeping the names of the groups it is inside.
     class Reader
-      def initialize(helpers)
+      # names_only: read each assertion for its names alone.
+      def initialize(helpers, names_only: false)
+        @names_only = names_only
         @helpers = helpers.map(&:to_sym)
         @tests = []
         @groups = []
@@ -176,6 +187,7 @@ module Slopbouncer
       def hook(node)
         assertions = assertions_in(calls_in(node.block))
         return if assertions.empty?
+        return @tests << Test.new(assertions: assertions) if @names_only
 
         @tests << Test.new(name: [*@groups, "#{node.name} hook"].join(' '), assertions: assertions,
           skipped: @skipping.positive?, body: body_of(node.block), hooked: false, form: Form.of(inner(node.block)))
@@ -193,6 +205,8 @@ module Slopbouncer
 
       def test(name, body, skipped: false)
         calls = calls_in(body)
+        return @tests << Test.new(assertions: assertions_in(calls)) if @names_only
+
         @tests << Test.new(
           name:       [*@groups, name].join(' '),
           assertions: assertions_in(calls),
@@ -203,11 +217,13 @@ module Slopbouncer
         )
       end
 
-      def calls_in(node)
-        return [] unless node
+      # Every call in some code, outermost first, in the order written.
+      def calls_in(node, found = [])
+        return found unless node
 
-        own = node.is_a?(Prism::CallNode) ? [node] : []
-        own + node.compact_child_nodes.flat_map { |child| calls_in(child) }
+        found << node if node.is_a?(Prism::CallNode)
+        node.compact_child_nodes.each { |child| calls_in(child, found) }
+        found
       end
 
       # The assertions among a test's calls, in the order they are written.
@@ -258,6 +274,8 @@ module Slopbouncer
       end
 
       def made(node, method, parts, sides)
+        return Assertion.new(names: names_in(node)) if @names_only
+
         Assertion.new(method: method, arguments: parts.map { |part| tidy(part) }, source: tidy(node),
           forms: parts.map { |part| Form.of(part) }, form: Form.of(node), sides: sides, names: names_in(node))
       end
@@ -266,9 +284,10 @@ module Slopbouncer
         calls_in(node).map { |call| call.name.to_s } + symbols_in(node)
       end
 
-      def symbols_in(node)
-        own = node.is_a?(Prism::SymbolNode) ? [node.unescaped] : []
-        own + node.compact_child_nodes.flat_map { |child| symbols_in(child) }
+      def symbols_in(node, found = [])
+        found << node.unescaped if node.is_a?(Prism::SymbolNode)
+        node.compact_child_nodes.each { |child| symbols_in(child, found) }
+        found
       end
 
       def about_a_subject?(node)
