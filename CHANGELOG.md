@@ -2,7 +2,7 @@
 
 What changed in each version of Slopbouncer.
 
-## Unreleased
+## 0.8.0 - 2027-01-01
 
 - The pre-commit framework can install Slopbouncer as a commit hook: a project names this repository in its `.pre-commit-config.yaml`. See "With pre-commit, or as a GitHub Action" in the README.
 - A GitHub Action, `mainline-dev/slopbouncer`, runs the plain command with `--strict` on a pull request's commits or a push's.

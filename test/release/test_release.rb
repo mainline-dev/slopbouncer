@@ -151,6 +151,36 @@ describe 'moving the version on' do
     assert_includes rake('bump:minor').last, 'git tag v1.3.0'
   end
 
+  it 'names the new version wherever the readme shows how to install it, and leaves other numbers alone' do
+    File.write(File.join(@copy, 'README.md'), "    rev: v1.2.3\n- uses: mainline-dev/slopbouncer@v1.2.3\nIt needs Ruby 3.2 or later, and 1.0.0 started it.\n")
+
+    rake('bump:minor')
+
+    assert_equal "    rev: v1.3.0\n- uses: mainline-dev/slopbouncer@v1.3.0\nIt needs Ruby 3.2 or later, and 1.0.0 started it.\n",
+                 File.read(File.join(@copy, 'README.md'))
+  end
+
+  it 'gives what was unreleased in the changelog the new version and the day' do
+    File.write(File.join(@copy, 'CHANGELOG.md'), "# Changelog\n\n## Unreleased\n\n- One more thing\n\n## 1.2.3 - 2026-01-01\n")
+
+    rake('bump:minor')
+
+    changelog = File.read(File.join(@copy, 'CHANGELOG.md'))
+
+    assert_match(/^## 1\.3\.0 - \d{4}-\d{2}-\d{2}\n\n- One more thing\n\n## 1\.2\.3 - 2026-01-01$/, changelog)
+    refute_includes changelog, 'Unreleased'
+  end
+
+  it 'says which files it changed, so nothing is left to edit by hand' do
+    File.write(File.join(@copy, 'README.md'), "    rev: v1.2.3\n")
+    File.write(File.join(@copy, 'CHANGELOG.md'), "## Unreleased\n\n- One more thing\n")
+
+    said = rake('bump:patch').last
+
+    assert_includes said, 'README.md'
+    assert_includes said, 'CHANGELOG.md'
+  end
+
   it 'leaves a version the release accepts under that tag' do
     rake('bump:minor')
 

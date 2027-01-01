@@ -326,7 +326,7 @@ If your project installs its hooks with [pre-commit](https://pre-commit.com), as
 default_install_hook_types: [pre-commit, commit-msg]
 repos:
   - repo: https://github.com/mainline-dev/slopbouncer
-    rev: v0.7.0
+    rev: v0.8.0
     hooks:
       - id: slopbouncer
 ```
@@ -339,7 +339,7 @@ In a GitHub workflow, the action is the plain command with `--strict`. It checks
 - uses: actions/checkout@v5
   with:
     fetch-depth: 0
-- uses: mainline-dev/slopbouncer@v0.7.0
+- uses: mainline-dev/slopbouncer@v0.8.0
 ```
 
 It takes four settings, all optional: `range` (the commits to check, such as `origin/main..HEAD`), `strict` (`false` to report without failing the job), `version` (of the gem, the latest when left out) and `setup-ruby` (`false` when the job already has Ruby 3.2 or later).
