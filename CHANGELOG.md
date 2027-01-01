@@ -11,6 +11,9 @@ What changed in each version of Slopbouncer.
 - `skip_added` is reported for Python's skip and xfail decorators, `pytest.skip()` and `self.skipTest()` in a body, `raise SkipTest`, and `pytestmark`.
 - Each row a Python test is parametrized with is read as a check of its own: a row removed is `assertion_removed` and a value edited in one is `expected_value_changed` or `subject_changed`. So is each row of a table a test loops over and asserts about.
 - A changed Python helper is `helper_changed` when assertions call it, and so is a changed fixture that assertions take what they expect from. A fixture that only sets up what is checked is left alone.
+- A name a Python assertion is given whole, as `result` and `expected` are in `assert_frame_equal(result, expected)`, is read as what the test last set it to, so an edit to that line is `expected_value_changed` or `subject_changed`. What a `pytest.raises` block runs is the thing that check is about, so an edit to it is `subject_changed`.
+- A Python test that asserts nothing is `no_assertions` only when a change touches a call it makes, and not when it touches a line that only sets something up.
+- The message a Python assertion shows when it fails is not part of what it checks, so editing one is not flagged.
 - A Python test rewritten without changing what it checks is not flagged: reformatted, its strings filled in another way, moved between unittest's assertions and `assert`, a variable renamed or pulled out, moved into or out of a class. The README lists what is read as the same.
 - A file's contents are asked of git once in a run, where a changed test file was asked for twice.
 

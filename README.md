@@ -287,7 +287,7 @@ A test is a function whose name starts with `test`, at the top of a file or in a
 
 - An `assert` statement of any shape. `assert basket.total == 5` checks `basket.total` and expects `5`. Which side is expected is told from the values: the one written out as a constant, such as a number, a string, `None`, a list of those, a `NAME_IN_CAPITALS` or `pytest.approx(0.3)`, or else the one on the right. For `in`, the value looked for is the one expected. `assert paid and sent` is two checks.
 - unittest's `self.assert...` methods and `self.fail`, under their old names too. Each is read as the comparison it makes, so `self.assertEqual(total, 5)`, `self.assertEquals(total, 5)`, nose's `eq_(total, 5)` and `assert total == 5` are one check, and a test moved from one to another is not flagged.
-- `pytest.raises`, `pytest.warns`, `pytest.deprecated_call`, `pytest.fail`, and `assertRaises` and its family, as a `with` block or a call. What must raise is expected, and what the block runs is the thing checked, so `with pytest.raises(Declined): basket.pay(card)` and `self.assertRaises(Declined, basket.pay, card)` are one check. `pytest.raises(Declined, match="no funds")` is two checks: that it raises, and what its message matches. `raise AssertionError` and `assert False` fail a test as `pytest.fail` does.
+- `pytest.raises`, `pytest.warns`, `pytest.deprecated_call`, `pytest.fail`, and `assertRaises` and its family, as a `with` block or a call. What must raise is expected, and what the block runs is the thing checked, so `with pytest.raises(Declined): basket.pay(card)` and `self.assertRaises(Declined, basket.pay, card)` are one check. An assertion written inside the block is read on its own and is not part of what the block runs. `pytest.raises(Declined, match="no funds")` is two checks: that it raises, and what its message matches. `raise AssertionError` and `assert False` fail a test as `pytest.fail` does.
 - mock's `assert_called_once_with` and the rest: the mock is the thing checked and the arguments are what is expected.
 - Any other call whose name starts with `assert`: numpy's and pandas' testing helpers, Django's `assertContains` and `assertRedirects`, your own `assert_paid`. One named for being equal or close, such as `assert_allclose` or `assertQuerySetEqual`, compares its first two arguments.
 - A chain from `expect(...)` or `assert_that(...)`, as Playwright's `expect(page).to_have_title("Basket")`.
@@ -297,7 +297,7 @@ A test is a function whose name starts with `test`, at the top of a file or in a
 
 The message an assertion shows when it fails, `assert total == 5, "adds up"` or `msg=`, is not part of what it checks. Editing it is not flagged, where for Ruby it is `assertion_changed`.
 
-A name an assertion is given whole is read as what the test set it to. Python tests often set `result` and `expected` and then assert on the two names, as in `tm.assert_frame_equal(result, expected)`, so an edit to the line that sets `expected` is `expected_value_changed`, and one to the line that sets `result` is `subject_changed`, each shown as the value before and after. This holds for a name the test sets once, with `=`. A line that only sets up something the assertion goes on to ask about, as `basket = Basket(2, 3)` does for `assert basket.total == 5`, is set-up, and a change to it is not flagged.
+A name an assertion is given whole is read as what the test set it to. Python tests often set `result` and `expected` and then assert on the two names, as in `tm.assert_frame_equal(result, expected)`, so an edit to the line that sets `expected` is `expected_value_changed`, and one to the line that sets `result` is `subject_changed`, each shown as the value before and after. A name the test sets more than once is read as it was last set before the assertion. A line that only sets up something the assertion goes on to ask about, as `basket = Basket(2, 3)` does for `assert basket.total == 5`, is set-up, and a change to it is not flagged.
 
 ### Skipping
 
@@ -319,12 +319,12 @@ These are read as the same code, so none of them is flagged:
 
 - White space, line breaks, comments, a test's docstring, brackets round an expression, a trailing comma, and the order of imports.
 - A string's quotes and its `u`, `r` or `f` prefix, strings written side by side or joined with `+`, and a number's underscores, letter case and trailing `L`.
-- A string filled in with `%s`, with `.format()` or as an f-string. `"gift".encode("utf-8")` and `b"gift"`. `dict()` and `{}`, `set([2, 3])` and `{2, 3}`, `str("gift")` and `"gift"`, `IOError` and `OSError`, `super(Basket, self)` and `super()`, `datetime.timezone.utc` and `datetime.UTC`.
+- A string filled in with `%s`, with `.format()` or as an f-string. `"gift".encode("utf-8")` and `b"gift"`. `dict()` and `{}`, `set([2, 3])` and `{2, 3}`, `list(...)`, `set(...)` or `dict(...)` round a generator and the comprehension that makes the same thing, `str("gift")`, `u("gift")` and `"gift"`, `IOError` and `OSError`, `super(Basket, self)` and `super()`, `raise Declined()` and `raise Declined`, `datetime.timezone.utc` and `datetime.UTC`.
 - Type hints on a variable, a parameter or a return value.
 - `total == 5` and `5 == total`. `not total == 5` and `total != 5`. `== None` and `is None`. `type(total) == int` and `type(total) is int`. `key in prices.keys()` and `key in prices`.
 - `self.basket` and `basket`, and `await basket.total()` and `basket.total()`, so a test moved into a class or made `async` reads the same.
 - A name an import gives another name to, as `B` after `from shop import Basket as B`.
-- A variable of the test renamed, pulled out of an assertion or put back in line: `assert till.charge(5).ok` and `charged = till.charge(5)` followed by `assert charged.ok` are one check. A variable given something else to hold is still flagged.
+- A variable of the test renamed, pulled out of an assertion or put back in line: `assert till.charge(5).ok` and `charged = till.charge(5)` followed by `assert charged.ok` are one check. A variable is followed through what it was set to, by `=`, by `with ... as` or by a `for` loop, so one given something else to hold is still flagged.
 
 A test that is renamed, moved into or out of a class, or moved to another file is followed by its body, read this way.
 
@@ -342,7 +342,7 @@ Slopbouncer is a Ruby gem, and the hook has to give the same answer wherever a c
 
 - A test file is tokenised and parsed in Ruby, which is slower than Ruby's own parser reading Ruby. A commit that changes a few test files of ordinary size takes about as long as it does for Ruby. One that changes hundreds, or files of many thousands of lines, takes seconds.
 - A helper defined in another file, such as a base class's `check_html`, is only known to assert when its name starts with `assert`, `check`, `verify` or `expect`, or you name it in `.slopbouncer.yml`. A test that asserts only through other helpers looks like a test with no assertions, and is reported as `no_assertions` when it is touched.
-- A test that asserts nothing on purpose, because it only has to run without raising, is reported as `no_assertions` when a change touches it, as for Ruby.
+- A test that asserts nothing on purpose, because it only has to run without raising, is reported as `no_assertions` when a change touches a call it makes or a `with` block it opens. A change to a line that only sets a variable is not counted as touching it, where for Ruby any change to the test is.
 - A test that is renamed and has most of its lines changed in one commit reads as one test deleted and another added.
 - Tests changed to take a fixture in place of a variable they set up themselves, as `c = app.test_client()` gives way to a `client` argument, are reported as `subject_changed`: Slopbouncer cannot know that the fixture gives the test the same thing.
 - Assertions in `setUp`, `tearDown` or a fixture are not read as belonging to the tests they run round.
