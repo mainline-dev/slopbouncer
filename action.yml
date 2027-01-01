@@ -1,0 +1,64 @@
+name: Slopbouncer
+description: Fails a build when a commit makes an existing test check less and no commit message says why.
+author: Kipple Pty Ltd
+branding:
+  icon: shield
+  color: blue
+
+inputs:
+  range:
+    description: >-
+      The commits to check, such as origin/main..HEAD. Left empty, a pull
+      request's commits are checked against the branch it is for, and a push's
+      commits against what was there before it.
+    default: ''
+  strict:
+    description: >-
+      Fail the job when a test checks less and no commit message in the range
+      says why. Set to false to report without failing.
+    default: 'true'
+  version:
+    description: The version of the slopbouncer gem to install. Left empty, the latest.
+    default: ''
+  setup-ruby:
+    description: Set up Ruby for this step. Set to false when the job already has Ruby 3.2 or later.
+    default: 'true'
+
+runs:
+  using: composite
+  steps:
+    - name: Set up Ruby
+      if: ${{ inputs.setup-ruby == 'true' }}
+      uses: ruby/setup-ruby@v1
+      with:
+        ruby-version: '3.4'
+    - name: Install Slopbouncer
+      shell: bash
+      env:
+        VERSION: ${{ inputs.version }}
+      run: gem install slopbouncer --no-document ${VERSION:+--version "$VERSION"}
+    - name: Check the tests
+      shell: bash
+      env:
+        RANGE: ${{ inputs.range }}
+        STRICT: ${{ inputs.strict }}
+        PUSHED_FROM: ${{ github.event.before }}
+        DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+      run: |
+        # A pull request is checked against the branch it is for. A push is
+        # checked from what was there before it, and a new branch, which had
+        # nothing before it, from the default branch.
+        if [ -n "$RANGE" ]; then
+          range="$RANGE"
+        elif [ -n "$GITHUB_BASE_REF" ]; then
+          range="origin/$GITHUB_BASE_REF..HEAD"
+        elif [ -n "$PUSHED_FROM" ] && [ -n "${PUSHED_FROM//0/}" ]; then
+          range="$PUSHED_FROM..HEAD"
+        else
+          range="origin/$DEFAULT_BRANCH..HEAD"
+        fi
+        if [ "$STRICT" = "false" ]; then
+          slopbouncer "$range"
+        else
+          slopbouncer "$range" --strict
+        fi

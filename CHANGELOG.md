@@ -4,6 +4,9 @@ What changed in each version of Slopbouncer.
 
 ## Unreleased
 
+- The pre-commit framework can install Slopbouncer as a commit hook: a project names this repository in its `.pre-commit-config.yaml`. See "With pre-commit, or as a GitHub Action" in the README.
+- A GitHub Action, `mainline-dev/slopbouncer`, runs the plain command with `--strict` on a pull request's commits or a push's.
+
 - This changes what a released version does for Ruby projects. Slopbouncer is now a tripwire: the commit hook stops a commit only when a test checks less, or could not be checked. `assertion_removed`, `test_deleted`, `skip_added`, `no_assertions`, `unreadable` and `equivalents_changed` stop, as before. `expected_value_changed`, `subject_changed`, `assertion_changed` and `helper_changed` are now notes: they are listed, marked as not stopping the commit, and need no reason in the commit message. Before, every finding stopped the commit. To have every rule stop again, put this in `.slopbouncer.yml`:
 
   ```yaml

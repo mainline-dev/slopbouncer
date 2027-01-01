@@ -318,6 +318,32 @@ In `--json` every finding carries a `kind`, `stop` or `note`, and an explained f
 
 Setting `NO_COLOR` keeps the terminal layout and leaves the colour out. Without `--strict` it exits with 0 whatever it finds: it flags for review and does not block. It exits with 2 when it is given nothing to compare.
 
+## With pre-commit, or as a GitHub Action
+
+If your project installs its hooks with [pre-commit](https://pre-commit.com), as many Python projects do, name this repository in `.pre-commit-config.yaml` and pre-commit installs the gem for you. It needs Ruby 3.2 or later on the machine, and nothing else.
+
+```yaml
+default_install_hook_types: [pre-commit, commit-msg]
+repos:
+  - repo: https://github.com/mainline-dev/slopbouncer
+    rev: v0.7.0
+    hooks:
+      - id: slopbouncer
+```
+
+Give `rev` the version you want, 0.7.0 or later, then run `pre-commit install`. It is the same commit hook: a commit that makes a test check less is stopped until its message gives the reason under `Test changes:`.
+
+In a GitHub workflow, the action is the plain command with `--strict`. It checks a pull request's commits against the branch it is for, and a push's commits against what was there before it, and fails the job when a test checks less and no commit message in that range says why. Check the whole history out, so the commits it compares are there:
+
+```yaml
+- uses: actions/checkout@v5
+  with:
+    fetch-depth: 0
+- uses: mainline-dev/slopbouncer@v0.7.0
+```
+
+It takes four settings, all optional: `range` (the commits to check, such as `origin/main..HEAD`), `strict` (`false` to report without failing the job), `version` (of the gem, the latest when left out) and `setup-ruby` (`false` when the job already has Ruby 3.2 or later).
+
 ## RSpec
 
 An expectation is read whole: its subject, its direction and its matcher. For a plain matcher such as `eq(5)` an edited value shows as `5 → 6`. For a matcher built from several calls, such as `change { total }.by(1)`, the whole matcher is shown before and after.

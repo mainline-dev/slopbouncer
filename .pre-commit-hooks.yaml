@@ -1,0 +1,8 @@
+# For the pre-commit framework (https://pre-commit.com). A project names this
+# repository in its .pre-commit-config.yaml and pre-commit installs the gem.
+- id: slopbouncer
+  name: slopbouncer
+  description: Stops a commit that makes an existing test check less, until the commit message says why.
+  entry: slopbouncer commit-msg
+  language: ruby
+  stages: [commit-msg]
