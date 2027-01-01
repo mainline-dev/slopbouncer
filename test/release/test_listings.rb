@@ -90,4 +90,26 @@ describe 'being installed by other tools' do
       assert_equal 1, check('GITHUB_BASE_REF' => 'main', 'STAND_IN_ENDS_WITH' => '1').first
     end
   end
+
+  # The action is proved where it runs: this repository uses it on itself.
+  describe 'this repository using its own action' do
+    def job
+      YAML.load_file(File.join(ROOT_OF_LISTINGS, '.github/workflows/slopbouncer.yml')).dig('jobs', 'tests-not-weakened')
+    end
+
+    it 'runs the action as it is in the commit being checked, not a released one' do
+      assert_equal './', job['steps'].last['uses']
+    end
+
+    it 'checks the whole history out first, so the commits it compares are there' do
+      assert_equal 0, job['steps'].first.dig('with', 'fetch-depth')
+    end
+
+    it 'runs on every push to master and every pull request' do
+      triggers = YAML.load_file(File.join(ROOT_OF_LISTINGS, '.github/workflows/slopbouncer.yml'))[true]
+
+      assert_equal %w[pull_request push], triggers.keys.sort
+      assert_equal ['master'], triggers.dig('push', 'branches')
+    end
+  end
 end

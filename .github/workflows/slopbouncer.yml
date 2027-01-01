@@ -1,0 +1,23 @@
+name: Slopbouncer
+
+# Slopbouncer checking its own tests, with its own action as it is in the
+# commit being checked. A push or pull request that makes one of this
+# repository's tests check less fails here unless a commit message says why.
+
+on:
+  push:
+    branches: ['master']
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  tests-not-weakened:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: ./
