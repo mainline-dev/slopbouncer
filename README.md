@@ -38,6 +38,15 @@ Name your coding agent to set it up for that agent too:
 
 For Claude Code, `--local` writes the rules to `.claude/settings.local.json` instead, which keeps them out of the settings your team shares.
 
+In Claude Code, a plugin can do the setup for you:
+
+```shell
+claude plugin marketplace add mainline-dev/plugins
+claude plugin install slopbouncer@mainline-dev
+```
+
+Then run `/slopbouncer:setup` in your repository. It asks before it installs the gem, and offers the turn-end hook.
+
 The hook needs the `slopbouncer` command on the `PATH` of whatever commits. When it cannot run, because the command is not there, its settings file cannot be read, or git fails, it says so and lets the commit through, with "This commit was not checked." A broken setup never stops anyone committing.
 
 ## When it stops a commit
