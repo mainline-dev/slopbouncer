@@ -2,7 +2,7 @@
 
 What changed in each version of Slopbouncer.
 
-## Unreleased
+## 0.8.1 - 2027-01-01
 
 - The GitHub Action no longer fails a job by default. When a test checks less and no commit message says why, it puts a warning on the run and lists each finding in the job's summary. Set `strict: true` to have it fail the job, as it did in 0.8.0. A pipeline is told; the commit hook is what asks for the reason.
 

@@ -326,7 +326,7 @@ If your project installs its hooks with [pre-commit](https://pre-commit.com), as
 default_install_hook_types: [pre-commit, commit-msg]
 repos:
   - repo: https://github.com/mainline-dev/slopbouncer
-    rev: v0.8.0
+    rev: v0.8.1
     hooks:
       - id: slopbouncer
 ```
@@ -339,7 +339,7 @@ In a GitHub workflow, the action runs the plain command on a pull request's comm
 - uses: actions/checkout@v5
   with:
     fetch-depth: 0
-- uses: mainline-dev/slopbouncer@v0.8.0
+- uses: mainline-dev/slopbouncer@v0.8.1
 ```
 
 It takes four settings, all optional: `range` (the commits to check, such as `origin/main..HEAD`), `strict` (`true` to fail the job for a test that checks less with no reason given), `version` (of the gem, the latest when left out) and `setup-ruby` (`false` when the job already has Ruby 3.2 or later). Think before turning `strict` on: measured on public projects, about one stop in six in Ruby and one in eleven in Python is on a test that did not change, and a reason can only be given in a commit message.
