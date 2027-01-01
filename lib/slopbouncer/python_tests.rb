@@ -117,8 +117,12 @@ module Slopbouncer
     end
 
     # For each test in a file, the names its assertions go through.
+    # They are read without working out what anything parses to, which is
+    # most of the cost of reading a file, and are not kept.
     def self.through(source, helpers: [])
-      self.in(source, helpers: helpers).map { |test| test.assertions.flat_map(&:names) }
+      Reader.new(PythonSyntax.parse(source), helpers, names_only: true).read.map { |test| test.assertions.flat_map(&:names) }
+    rescue PythonSyntax::Error
+      []
     end
 
     # Where a file stops parsing, as "line 3: invalid syntax", or nil when
@@ -288,7 +292,12 @@ module Slopbouncer
         statement&.type == :expr && statement.parts[0].type == :str
       end
 
-      def initialize(tree, helpers)
+      # An assertion read for nothing but the names it goes through.
+      Named = Struct.new(:names)
+
+      # names_only: read each assertion for its names alone.
+      def initialize(tree, helpers, names_only: false)
+        @names_only = names_only
         @tree = tree
         @helpers = helpers.map(&:to_s)
         @tests = []
@@ -314,7 +323,7 @@ module Slopbouncer
         @tables = tables_in(body)
         # What a test's source is read in the light of: the same source can
         # read differently in a file with other helpers, tables and imports.
-        @setting = [@helpers, @checking, @tables.transform_values(&:form), aliases].hash
+        @setting = [@helpers, @checking, @tables.transform_values(&:form), aliases].hash unless @names_only
         visit(body)
         @tests
       ensure
@@ -362,7 +371,7 @@ module Slopbouncer
       # after the class, and a row it loses is flagged once.
       def group(node)
         inside(node.parts[0], skipped: marked_skipped?(node)) do
-          rows = rows_of(node)
+          rows = @names_only ? [] : rows_of(node)
           if rows.any?
             @tests << Test.new(name: [*@groups, 'parametrize'].join(' '), written: Written.new(rows, [], false, []),
               skipped: false, hooked: false)
@@ -577,9 +586,20 @@ module Slopbouncer
       end
 
       def test(node)
+        return @tests << Test.new(name: nil, written: gone_through(node), skipped: false, hooked: false) if @names_only
+
         written = PythonTests.kept([@setting, @tree.written(node)]) { written(node) }
         @tests << Test.new(name: [*@groups, node.parts[0]].join(' '), written: written,
           skipped: written.skipped || @skipping.positive?, hooked: false)
+      end
+
+      # A test read only for the names its assertions go through.
+      def gone_through(node)
+        _name, takes, body = node.parts
+        @given = takes.filter_map { |taken| taken.parts[1] } - %w[self cls]
+        @bound = {}
+        examine(body)
+        Written.new(@made.values.flatten, [], false, [])
       end
 
       def written(node)
@@ -621,7 +641,7 @@ module Slopbouncer
         end
         @made = {}.compare_by_identity
         asserting.each { |found| @made[found] = assertion(found) }
-        loops.each { |loop| @made[loop] = looped(loop) }
+        loops.each { |loop| @made[loop] = looped(loop) } unless @names_only
         skipping
       end
 
@@ -665,6 +685,8 @@ module Slopbouncer
       # with ... as, or by a for loop. A variable set more than once is read,
       # where it is used, as it was last set before that.
       def bind(node)
+        return named_only(node) if @names_only
+
         case node.type
         when :assign
           node.parts[0].each { |target| bound(target, node.parts[1].form, node.first) }
@@ -677,6 +699,15 @@ module Slopbouncer
         when :augmented then bound(node.parts[0], nil, node.first)
         when :item then bound(node.parts[1], [:entered, node.parts[0].form], node.first) if node.parts[1]
         when :for then bound(node.parts[0], [:each, node.parts[1].form], node.first)
+        end
+      end
+
+      # With only names wanted, all that matters of what a variable is set to
+      # is the value an assertion given the variable whole would go through.
+      def named_only(node)
+        case node.type
+        when :assign then set(node.parts[0].first, node.parts[1], node.first) if node.parts[0].size == 1
+        when :annotated then set(node.parts[0], node.parts[1], node.first) if node.parts[1]
         end
       end
 
@@ -837,8 +868,11 @@ module Slopbouncer
         kind = RAISES.fetch(key)
         match = keywords.find { |keyword| keyword.parts[0] == 'match' }&.parts&.last
         match ||= plain[1] if key.include?('regex')
+        return [Named.new(names_in(node))] if @names_only
+
         ran, shown = run_to_raise(node, plain.drop(key.include?('regex') ? 2 : 1))
         expected = plain.first(1)
+
         check = Assertion.new(method: kind, arguments: expected.map { |part| @tree.text(part) } + [shown].compact, source: @tree.text(node),
           forms: expected.map(&:form) + [ran].compact, sides: expected.map { :expected } + [:subject], names: names_in(node),
           bound: @bound, at: node.first)
@@ -1025,6 +1059,8 @@ module Slopbouncer
       # what it was last set to: the name is the test's own word for it.
       def made(node, method, parts, sides, either_way: false)
         parts = parts.map { |part| (set_before(part.parts[0], node.first) if part.type == :name) || part }
+        return Named.new((names_in(node) + parts.flat_map { |part| names_in(part) } + given_to(parts, sides)).uniq) if @names_only
+
         forms = parts.map(&:form)
         Assertion.new(method: method, arguments: parts.map { |part| @tree.text(part) }, source: @tree.text(node),
           forms: forms, sides: sides, names: (names_in(node) + parts.flat_map { |part| names_in(part) } + given_to(parts, sides)).uniq,
