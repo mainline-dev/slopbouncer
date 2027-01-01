@@ -6,6 +6,7 @@ require_relative 'slopbouncer/version'
 require_relative 'slopbouncer/git'
 require_relative 'slopbouncer/languages'
 require_relative 'slopbouncer/compare'
+require_relative 'slopbouncer/trip'
 require_relative 'slopbouncer/explained'
 require_relative 'slopbouncer/agents'
 require_relative 'slopbouncer/install'
@@ -93,8 +94,10 @@ module Slopbouncer
 
       [file, Compare.call(file, before, now ? language.tests.in(now, helpers: helpers) : [], equivalents: language.equivalents(equivalents))]
     end
-    results.flat_map { |_file, result| result.findings } + deleted(results) +
-      equivalents_changed(changes, base, head) + helpers_changed(changes, base, head, helpers, held)
+    found = results.flat_map { |_file, result| result.findings } + deleted(results) +
+            equivalents_changed(changes, base, head) + stops_changed(changes, base, head) +
+            helpers_changed(changes, base, head, helpers, held)
+    Trip.mark(found, settings)
   end
 
   # A method the tests define whose body changed, and that tests assert
@@ -159,6 +162,25 @@ module Slopbouncer
     return [] if said.empty?
 
     [Compare::Finding.new(file: CONFIG, test: 'equivalent assertions', rule: 'equivalents_changed', detail: said.join('; '))]
+  end
+
+  # Saying which rules stop a commit changes what Slopbouncer stops, so a
+  # change to what is said is a finding of its own, and always a stop.
+  def self.stops_changed(changes, base, head)
+    changed = changes.find { |file| [file.before_path, file.after_path].include?(CONFIG) }
+    return [] unless changed
+
+    was = parsed(changed.before_path && Git.show(base, changed.before_path))
+    now = parsed(changed.after_path && Git.show(head, changed.after_path))
+    said = Trip.changed(was, now)
+    said ? [Compare::Finding.new(file: CONFIG, test: 'what stops a commit', rule: 'stops_changed', detail: said)] : []
+  end
+
+  def self.parsed(text)
+    settings = text ? YAML.safe_load(text) : {}
+    settings.is_a?(Hash) ? settings : {}
+  rescue Psych::Exception => e
+    raise Error, "#{CONFIG} could not be read: #{e.message}"
   end
 
   # The groups of equivalent names a settings file declares, each in order.
@@ -228,7 +250,7 @@ module Slopbouncer
     findings, reasons = explained(target.to_s)
     unexplained = findings.zip(reasons).filter_map { |finding, reason| finding unless reason }
     puts printed(unexplained, findings.zip(reasons).select(&:last), arguments)
-    arguments.include?('--strict') && unexplained.any? ? 1 : 0
+    arguments.include?('--strict') && unexplained.any? { |finding| Trip.stop?(finding) } ? 1 : 0
   rescue Error => e
     warn e.message
     2
@@ -275,15 +297,22 @@ module Slopbouncer
         explained.map { |finding, reason| finding.to_h.compact.merge(reason: reason) })
     end
 
-    reasons = explained.map { |finding, reason| "#{report([finding])}: explained: #{reason}" }
+    reasons = explained.map { |finding, reason| "#{listed([finding])}: explained: #{reason}" }
     [unexplained_shown(findings, explained, arguments), reasons.join("\n")].compact.reject(&:empty?).join("\n\n")
+  end
+
+  # One plain line for each finding, what stops first, and each note marked
+  # as one, so a program reading the lines can tell them apart.
+  def self.listed(findings)
+    stops, notes = findings.partition { |finding| Trip.stop?(finding) }
+    [report(stops), report(notes).gsub(/^(?=.)/, 'note: ')].reject(&:empty?).join("\n")
   end
 
   # The findings nothing explains, as printed or laid out. At a terminal,
   # with only explained findings, there is nothing to lay out.
   def self.unexplained_shown(findings, explained, arguments)
     asked = arguments.intersect?(%w[--color --colour])
-    return report(findings) unless asked || $stdout.tty?
+    return listed(findings) unless asked || $stdout.tty?
     return if findings.empty? && explained.any?
 
     TerminalReport.call(findings, colour: asked || ENV['NO_COLOR'].to_s.empty?, all: arguments.include?('--all'))
@@ -316,6 +345,7 @@ module Slopbouncer
       Commits checked: #{totals['checked']}
       Stopped: #{totals['stopped']}
       Findings: #{totals['findings']}
+      Noted, without stopping: #{totals['notes']}
       Explained in the commit message: #{totals['explained_in_message']}
       Reason offered from memory: #{totals['reason_offered_from_memory']}
       Not checked, because Slopbouncer could not run: #{totals['not_checked']}
@@ -332,10 +362,13 @@ module Slopbouncer
     told = hook_input(input)
     return 0 if agent.stopped_before?(told)
 
-    findings = Dir.chdir(working_directory(told)) { Explained.unseen(check(target)) }
-    return 0 if findings.empty?
+    stops, notes = Dir.chdir(working_directory(told)) do
+      found, noted = check(target).partition { |finding| Trip.stop?(finding) }
+      [Explained.unseen(found), noted]
+    end
+    return 0 if stops.empty?
 
-    output, error, status = agent.block(to_the_agent(findings, target))
+    output, error, status = agent.block(to_the_agent(stops, target, notes))
     print output
     warn error unless error.empty?
     status
@@ -361,8 +394,9 @@ module Slopbouncer
   end
 
   # A coding agent is told about the first few findings, since a mechanical
-  # rewrite can make hundreds, and how to list the rest.
-  def self.to_the_agent(findings, target)
+  # rewrite can make hundreds, and how to list the rest. It is asked about
+  # what stops. What is only different is told it after, and asks nothing.
+  def self.to_the_agent(findings, target, notes = [])
     more = findings.size - TOLD_TO_AN_AGENT
     rest = "\nand #{more} more. Run `slopbouncer #{target}` to list them all.\n" if more.positive?
     <<~MESSAGE
@@ -373,7 +407,21 @@ module Slopbouncer
       For each one, do one of two things before you finish:
       1. Put the test back as it was, and make the code pass it.
       2. Leave the change, and tell the person which behaviour changed and why the test had to change with it.
+      #{noted(notes, 'You are not asked about these')}
     MESSAGE
+  end
+
+  # How many notes are shown beside what stops.
+  NOTED = 10
+
+  # The notes, said briefly: what checks something different, and that
+  # nothing is held up for it.
+  def self.noted(notes, unasked)
+    return '' if notes.empty?
+
+    tests = notes.map { |note| [note.file, note.test] }.uniq.size
+    more = "\nand #{notes.size - NOTED} more." if notes.size > NOTED
+    "\n#{tests} #{tests == 1 ? 'test checks' : 'tests check'} something different. #{unasked}:\n\n#{report(notes.first(NOTED))}#{more}"
   end
 
   def self.report(findings)
@@ -382,5 +430,5 @@ module Slopbouncer
       "#{finding.file}: #{finding.test}: #{finding.rule}: #{what}"
     }.join("\n")
   end
-  private_class_method :range, :explained, :unexplained_shown, :findings_between, :unreadable, :out_of_the_tests, :deleted, :helpers_changed, :changed_helpers, :dependants_of, :tests_at, :equivalents_changed, :declared, :settings, :said, :help, :printed, :install, :stats, :stop_hook, :working_directory, :hook_input, :to_the_agent
+  private_class_method :range, :explained, :unexplained_shown, :findings_between, :unreadable, :out_of_the_tests, :deleted, :helpers_changed, :changed_helpers, :dependants_of, :tests_at, :equivalents_changed, :stops_changed, :parsed, :declared, :settings, :listed, :said, :help, :printed, :install, :stats, :stop_hook, :working_directory, :hook_input, :to_the_agent
 end

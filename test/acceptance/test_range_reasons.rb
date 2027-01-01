@@ -56,10 +56,10 @@ end
 
   it 'fails --strict on a finding no commit explains, and gives the reasons it has in JSON' do
     change_saying explaining('Basket adds up: size has its own test'),
-      basket(a_test('adds up', 'assert_equal 5, total'), a_test('is priced', 'assert_equal 900, price'))
+      basket(a_test('adds up', 'assert_equal 5, total'), a_test('is priced', 'assert true'))
 
     assert_equal 1, checked_strictly.status
-    assert_equal [['Basket is priced', 'expected_value_changed', nil], ['Basket adds up', 'assertion_removed', 'size has its own test']],
+    assert_equal [['Basket is priced', 'assertion_removed', nil], ['Basket adds up', 'assertion_removed', 'size has its own test']],
       flagged_with_reasons
   end
 

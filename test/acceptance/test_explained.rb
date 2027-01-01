@@ -37,7 +37,7 @@ describe 'an agent stopping again' do
     given as_it_was
     edit_without_committing weaker
     as_the_agents_stop_hook
-    edit_without_committing basket(['assert_equal 5, total'], 'assert_equal 8, price')
+    edit_without_committing basket(['assert_equal 5, total'], 'price')
 
     told = as_the_agents_stop_hook
 

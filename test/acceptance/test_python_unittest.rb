@@ -76,22 +76,23 @@ describe 'a unittest test that got weaker' do
 
   def swaps
     [
-      ['self.assertEqual(basket.total, 5)', 'self.assertTrue(basket.total)'],
-      ['self.assertEqual(basket.total, 5)', 'self.assertAlmostEqual(basket.total, 5)'],
-      ['self.assertEqual(basket.items, [2, 3])', 'self.assertCountEqual(basket.items, [2, 3])'],
-      ['self.assertIs(basket.paid, True)', 'self.assertTrue(basket.paid)'],
-      ['self.assertTrue(basket.paid)', 'self.assertFalse(basket.paid)'],
-      ['self.assertEqual(basket.total, 5)', 'assert basket.total != 5'],
-      ["with self.assertRaises(Declined):\n            basket.pay()", 'basket.pay()'],
-      ["basket.pay()\n        self.fail('should not get here')", 'basket.pay()']
+      ['self.assertEqual(basket.total, 5)', 'self.assertTrue(basket.total)', 'assertion_removed'],
+      ['self.assertEqual(basket.total, 5)', 'self.assertAlmostEqual(basket.total, 5)', 'assertion_changed'],
+      ['self.assertEqual(basket.items, [2, 3])', 'self.assertCountEqual(basket.items, [2, 3])', 'assertion_changed'],
+      ['self.assertIs(basket.paid, True)', 'self.assertTrue(basket.paid)', 'assertion_removed'],
+      ['self.assertTrue(basket.paid)', 'self.assertFalse(basket.paid)', 'assertion_changed'],
+      ['self.assertEqual(basket.total, 5)', 'assert basket.total != 5', 'assertion_changed'],
+      ["with self.assertRaises(Declined):\n            basket.pay()", 'basket.pay()', 'assertion_removed'],
+      ["basket.pay()\n        self.fail('should not get here')", 'basket.pay()', 'assertion_removed']
     ]
   end
 
-  it 'is flagged for the assertion it lost when one is swapped for another kind, or taken away' do
+  it 'is flagged as removed when an assertion is taken away or swapped for one given less, and as changed when swapped for one given as much' do
     given basket_tests(swaps.map(&:first))
-    change basket_tests(swaps.map(&:last))
+    change basket_tests(swaps.map { |swap| swap[1] })
 
-    assert_equal numbered('assertion_removed', swaps.size), flagged_in_order.reject { |_, rule| rule == 'no_assertions' }
+    assert_equal swaps.each_with_index.map { |swap, place| ["BasketTests test_#{place}", swap.last] },
+      flagged_in_order.reject { |_, rule| rule == 'no_assertions' }
   end
 
   # unittest's older names, and the same check as pytest writes it.

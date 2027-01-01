@@ -109,11 +109,18 @@ describe 'the other ways a test gets weaker' do
     assert_equal [['Basket adds up the items', 'assertion_removed'], ['Basket adds up the items', 'no_assertions']], flagged
   end
 
-  it 'is flagged for the assertion it lost when one kind of assertion is swapped for another' do
+  it 'is flagged for the assertion it lost when one kind of assertion is swapped for one that is given less' do
+    given basket_test('assert_equal [2, 3], Basket.new(2, 3).items')
+    change basket_test('refute_empty Basket.new(2, 3).items')
+
+    assert_equal [['Basket adds up the items', 'assertion_removed']], flagged
+  end
+
+  it 'is flagged as changed when one kind of assertion is swapped for another about the same thing, given as much' do
     given basket_test('refute_empty Basket.new(2, 3).items')
     change basket_test('assert_equal [2, 3], Basket.new(2, 3).items')
 
-    assert_equal [['Basket adds up the items', 'assertion_removed']], flagged
+    assert_equal [['Basket adds up the items', 'assertion_changed']], flagged
   end
 
   it 'is not flagged when nothing about its assertions changes' do

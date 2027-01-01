@@ -14,7 +14,7 @@ module Slopbouncer
     # Findings that are shown every time, however often they have been. A
     # change to what a project declares equivalent quiets Slopbouncer, so
     # nothing may quiet that change in turn.
-    ALWAYS = %w[equivalents_changed].freeze
+    ALWAYS = %w[equivalents_changed stops_changed].freeze
 
     # The findings the agent has not been shown yet. All of them count as
     # shown from now on, and any that have gone are forgotten, so a finding

@@ -112,7 +112,7 @@ describe 'a commit that changes tests' do
   end
 
   it 'is stopped while one test it weakens has no reason, naming only that one' do
-    stage basket(['assert_equal 5, total'], 'assert_equal 10, price')
+    stage basket(['assert_equal 5, total'], 'price')
 
     stopped = commit_staged(explained('Basket adds up'))
 
@@ -138,7 +138,7 @@ end
   end
 
   it 'is stopped until one message explains every test it weakens, however many tries it takes' do
-    stage basket(['assert_equal 5, total'], 'assert_equal 10, price')
+    stage basket(['assert_equal 5, total'], 'price')
     commit_staged(explained('Basket adds up'))
 
     stopped = commit_staged(explained('Basket is priced'))
@@ -184,13 +184,14 @@ end
   end
 
   it 'reads its settings as staged, so assertions declared equivalent only in the working tree quiet nothing' do
-    edit_without_committing '.slopbouncer.yml' => "equivalents:\n  - [assert_equal, refute_equal]\n"
-    stage basket(['refute_equal 5, total', 'assert_equal 2, size'])
+    given basket(["assert_selector 'total'", 'assert_equal 2, size'])
+    edit_without_committing '.slopbouncer.yml' => "equivalents:\n  - [assert_selector, assert_shown]\n"
+    stage basket(["assert_shown 'total'", 'assert_equal 2, size'])
 
     stopped = commit_staged('Tidy the basket test')
 
     assert_equal 1, stopped.status
-    assert_includes stopped.error, 'assertion_removed: assert_equal 5, total'
+    assert_includes stopped.error, "assertion_removed: assert_selector 'total'"
   end
 
   it 'always asks about a change to the assertions declared equivalent, however often it was explained' do

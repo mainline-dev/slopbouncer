@@ -8,7 +8,8 @@ module Slopbouncer
   module Compare
     # swapped: an assertion removed from a test that gained another in its
     # place. Slopbouncer cannot tell whether the two make the same check.
-    Finding = Struct.new(:file, :test, :rule, :detail, :before, :after, :swapped, keyword_init: true)
+    # kind: whether the finding stops a commit or is only noted (see Trip).
+    Finding = Struct.new(:file, :test, :rule, :detail, :before, :after, :swapped, :kind, keyword_init: true)
     Result = Struct.new(:findings, :gone, :fresh, keyword_init: true)
 
     # A reworded test is the same test: one that has gone is taken to be a
@@ -109,17 +110,42 @@ module Slopbouncer
       gained = now.assertions.reject { |assertion| was.assertions.any? { |other| same_check?(other, assertion, equivalents) } }
       found = lost.map do |assertion|
         edit = gained.find { |other| edited_value(assertion, other, equivalents) }
-        next finding.call('assertion_removed', detail: assertion.source) unless edit
+        next unless edit
 
         gained.delete(edit)
         before, after = edited_value(assertion, edit, equivalents)
         finding.call(EDITED.fetch(edit.sides[edited_place(assertion, edit, equivalents)], 'assertion_changed'),
           detail: edit.source, before: before, after: after)
       end
+      found = found.zip(lost).map { |edited, assertion| edited || replaced(assertion, gained, finding) }
       mark_swapped(found, gained)
       found << finding.call('skip_added', detail: 'marked to be skipped') if now.skipped && !was.skipped
       found << finding.call('no_assertions', detail: 'asserts nothing') if asserts_nothing?(now) && was.form != now.form
       found
+    end
+
+    # An assertion that is gone and was not edited. When the test has a new
+    # assertion about the same thing, given at least as much to hold it to,
+    # the old one was turned into the new one: the test still checks that
+    # thing, so the assertion changed. Otherwise it was removed.
+    def self.replaced(assertion, gained, finding)
+      place = gained.index { |other| succeeds?(assertion, other) }
+      return finding.call('assertion_removed', detail: assertion.source) unless place
+
+      successor = gained.delete_at(place)
+      finding.call('assertion_changed', detail: successor.source, before: assertion.source, after: successor.source)
+    end
+
+    # Whether one assertion could stand in for another: it is about
+    # everything the other was about, and is given no fewer arguments. An
+    # assertion the reader cannot read sides into has no successor.
+    def self.succeeds?(was, now)
+      about = subjects(was)
+      about.any? && now.arguments.size >= was.arguments.size && (about - subjects(now)).empty?
+    end
+
+    def self.subjects(assertion)
+      assertion.forms.each_index.select { |place| assertion.sides[place] == :subject }.map { |place| assertion.forms[place] }
     end
 
     # The assertions a test lost are marked swapped, one for each assertion
@@ -181,6 +207,6 @@ module Slopbouncer
       differing.first if differing.size == 1
     end
     private_class_method :same_name, :pair, :without, :reworded, :rewritten?, :most_alike, :one_edit?, :likeness, :weaker,
-      :asserts_nothing?, :edited_value, :edited_place, :same_check?, :same_unfolded?, :equivalent?, :declared?, :mark_swapped
+      :asserts_nothing?, :edited_value, :edited_place, :same_check?, :same_unfolded?, :equivalent?, :declared?, :mark_swapped, :replaced, :succeeds?, :subjects
   end
 end

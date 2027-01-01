@@ -16,18 +16,19 @@ module Slopbouncer
   # commit through: a broken setup never stops anyone.
   module CommitHook
     def self.call(message_path)
-      findings = Slopbouncer.check_staged
-      reasons = ChangeReasons.reasons([File.read(message_path)], findings)
-      unexplained = findings.zip(reasons).filter_map { |finding, reason| finding unless reason }
+      found = Slopbouncer.check_staged
+      explained = found.zip(ChangeReasons.reasons([File.read(message_path)], found))
+      stops, notes = explained.partition { |finding, _reason| Trip.stop?(finding) }
+      findings = stops.map(&:first)
+      reasons = stops.map(&:last)
+      notes = notes.map(&:first)
+      unexplained = stops.filter_map { |finding, reason| finding unless reason }
       offered = unexplained.map { |finding| CommitMemory.reason(finding) }
-      CommitLog.record('checked' => true, 'findings' => findings.size, 'explained_in_message' => reasons.compact.size,
+      CommitLog.record('checked' => true, 'findings' => findings.size, 'notes' => notes.size, 'explained_in_message' => reasons.compact.size,
         'reason_offered_from_memory' => offered.compact.size, 'stopped' => unexplained.any?)
-      if unexplained.empty?
-        CommitMemory.remember(findings.zip(reasons))
-        return 0
-      end
+      return passed(stops, notes) if unexplained.empty?
 
-      warn stopped(unexplained, offered)
+      warn stopped(unexplained, offered, notes)
       1
     rescue StandardError => e
       warn "Slopbouncer could not run: #{e.message}. This commit was not checked."
@@ -35,10 +36,18 @@ module Slopbouncer
       0
     end
 
+    # A commit that nothing stops goes through. What it only changes about
+    # its tests is said, briefly, and asks for nothing.
+    def self.passed(stops, notes)
+      CommitMemory.remember(stops)
+      warn "Slopbouncer:#{Slopbouncer.noted(notes, 'This does not stop the commit, and needs no reason')}" if notes.any?
+      0
+    end
+
     # An assertion swapped for another kind is reported as removed, so a
     # commit stopped for one is told how to say the two make the same check.
     # Each line comes with the reason remembered for it, when there is one.
-    def self.stopped(findings, offered)
+    def self.stopped(findings, offered, notes)
       declare = "\nIf these make the same check, declare them under equivalents in #{CONFIG}.\n" if findings.any?(&:swapped)
       <<~MESSAGE
         Slopbouncer: this commit looks to weaken #{findings.size} existing #{findings.size == 1 ? 'test' : 'tests'}.
@@ -49,8 +58,9 @@ module Slopbouncer
 
         #{ChangeReasons::SECTION}
         #{ChangeReasons.lines(findings, offered).join("\n")}
+        #{Slopbouncer.noted(notes, 'These do not stop the commit, and need no reason')}
       MESSAGE
     end
-    private_class_method :stopped
+    private_class_method :passed, :stopped
   end
 end

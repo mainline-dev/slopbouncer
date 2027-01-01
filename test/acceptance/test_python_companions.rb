@@ -39,7 +39,7 @@ describe 'the other ways a Python test asserts' do
       ['assert_array_equal(basket.prices, [2, 3])', 'assert_array_equal(basket.prices, [2, 4])', 'expected_value_changed'],
       ['assert_array_almost_equal(basket.prices, [2, 3], decimal=6)', 'assert_array_almost_equal(basket.prices, [2, 3], decimal=1)', 'expected_value_changed'],
       ['tm.assert_frame_equal(basket.frame(), expected)', 'tm.assert_frame_equal(basket.frame(), other)', 'expected_value_changed'],
-      ['pd.testing.assert_series_equal(result, expected)', 'pd.testing.assert_series_equal(result, expected, check_dtype=False)', 'assertion_removed'],
+      ['pd.testing.assert_series_equal(result, expected)', 'pd.testing.assert_series_equal(result, expected, check_dtype=False)', 'assertion_changed'],
       ['self.assertContains(response, "5 items")', 'self.assertContains(response, "items")', 'expected_value_changed'],
       ['self.assertContains(response, "5 items")', 'self.assertContains(other, "5 items")', 'subject_changed'],
       ['self.assertContains(response, "5 items", status_code=200)', 'self.assertContains(response, "5 items", status_code=404)', 'expected_value_changed'],
@@ -88,13 +88,19 @@ describe 'the other ways a Python test asserts' do
       ["if basket.empty:\n        raise AssertionError('nothing in it')", "if basket.empty:\n        pass"],
       ["with pytest.deprecated_call():\n        basket.pay()", 'basket.pay()'],
       ["basket.pay()\n    expect(page.locator('#total')).to_be_visible()", 'basket.pay()'],
-      ['expect(page.locator("#total")).to_be_visible()', 'expect(page.locator("#total")).not_to_be_visible()'],
       ["basket.pay()\n    check_receipt(basket)", 'basket.pay()'],
       ["basket.pay()\n    is_false(basket.empty)", 'basket.pay()']
     ]
   end
 
-  it 'is flagged when one is removed, or swapped for a weaker one' do
+  it 'is flagged as changed when one is turned round' do
+    given basket_tests(['expect(page.locator("#total")).to_be_visible()'])
+    change basket_tests(['expect(page.locator("#total")).not_to_be_visible()'])
+
+    assert_equal [%w[test_0 assertion_changed]], flagged
+  end
+
+  it 'is flagged when one is removed, or swapped for one given less' do
     given basket_tests(removals.map(&:first))
     change basket_tests(removals.map(&:last))
 

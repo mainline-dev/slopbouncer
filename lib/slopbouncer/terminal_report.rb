@@ -16,20 +16,30 @@ module Slopbouncer
     COLOURS = { 'test_deleted' => RED, 'assertion_removed' => RED, 'no_assertions' => RED, 'unreadable' => RED,
                 'expected_value_changed' => YELLOW, 'skip_added' => YELLOW }.freeze
 
+    WEAKER = ['test looks weaker', 'tests look weaker'].freeze
+    DIFFERENT = ['test checks something different', 'tests check something different'].freeze
+
+    # What stops is laid out first, and what is only different after it,
+    # under a line of its own.
     def self.call(findings, colour:, all: false)
-      listed(findings, colour, all)
+      full = all || findings.size <= LIMIT
+      stops, notes = findings.partition { |finding| finding.kind != 'note' }
+      return listed(stops, colour, full, WEAKER) if notes.empty?
+
+      [listed(stops, colour, full, WEAKER), 'These check something different, which stops nothing:', listed(notes, colour, full, DIFFERENT)].join("\n\n")
     end
 
     # The findings as a person reads them, or nothing for none.
-    def self.listed(findings, colour, all)
+    def self.listed(findings, colour, full, said)
       paint = ->(text, code) { colour ? "\e[#{code}m#{text}\e[0m" : text }
       return paint.call('No tests look weaker.', GREEN) if findings.empty?
 
       files = findings.group_by(&:file)
       tests = files.sum { |_file, found| found.map(&:test).uniq.size }
-      return [*files.map { |file, found| file(file, found, paint) }, count(tests, files.size)].join("\n\n") if all || findings.size <= LIMIT
+      count = count(tests, files.size, said)
+      return [*files.map { |file, found| file(file, found, paint) }, count].join("\n\n") if full
 
-      [*files.map { |file, found| counted(file, found, paint) }, "#{count(tests, files.size)}\n--all lists every finding."].join("\n\n")
+      [*files.map { |file, found| counted(file, found, paint) }, "#{count}\n--all lists every finding."].join("\n\n")
     end
 
     # A file with how many times each rule was broken in it.
@@ -52,8 +62,8 @@ module Slopbouncer
       finding.before ? "#{finding.before} → #{finding.after}" : finding.detail
     end
 
-    def self.count(tests, files)
-      "#{tests} #{tests == 1 ? 'test looks' : 'tests look'} weaker in #{files} #{files == 1 ? 'file' : 'files'}"
+    def self.count(tests, files, said)
+      "#{tests} #{tests == 1 ? said.first : said.last} in #{files} #{files == 1 ? 'file' : 'files'}"
     end
     private_class_method :listed, :counted, :rule, :file, :detail, :count
   end

@@ -26,12 +26,12 @@ describe 'how often it stops a commit' do
     undo_the_last_commit_keeping_it_staged
     commit_staged('Simpler')
 
-    assert_equal({ 'checked' => 4, 'stopped' => 2, 'findings' => 3, 'explained_in_message' => 1,
+    assert_equal({ 'checked' => 4, 'stopped' => 2, 'findings' => 3, 'notes' => 0, 'explained_in_message' => 1,
                    'reason_offered_from_memory' => 1, 'not_checked' => 0 }, stats)
   end
 
   it 'has nothing to count before the hook has checked a commit' do
-    assert_equal({ 'checked' => 0, 'stopped' => 0, 'findings' => 0, 'explained_in_message' => 0,
+    assert_equal({ 'checked' => 0, 'stopped' => 0, 'findings' => 0, 'notes' => 0, 'explained_in_message' => 0,
                    'reason_offered_from_memory' => 0, 'not_checked' => 0 }, stats)
   end
 end

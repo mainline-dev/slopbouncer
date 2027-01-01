@@ -52,11 +52,11 @@ describe 'a spec that got weaker' do
     assert_equal [['Basket adds up the items', 'assertion_removed']], flagged
   end
 
-  it 'is flagged when an expectation is turned round' do
+  it 'is flagged as changed when an expectation is turned round' do
     given basket_spec('expect(basket.total).to eq(5)')
     change basket_spec('expect(basket.total).not_to eq(5)')
 
-    assert_equal [['Basket adds up the items', 'assertion_removed']], flagged
+    assert_equal [['Basket adds up the items', 'assertion_changed']], flagged
   end
 
   it 'is flagged when the error a block must raise is edited' do

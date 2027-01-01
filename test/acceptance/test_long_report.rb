@@ -28,7 +28,7 @@ describe 'a report too long to read' do
     weaken(31, edited: 2)
     lines = lines_shown
 
-    assert_equal 1, lines.count(the_test_file)
+    assert_equal 2, lines.count(the_test_file)
     assert_includes lines, 'assertion_removed  31'
     assert_includes lines, 'expected_value_changed  2'
     assert_empty lines.grep(/holds item/)

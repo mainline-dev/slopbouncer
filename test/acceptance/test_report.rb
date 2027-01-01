@@ -18,7 +18,9 @@ describe 'the report at a terminal' do
     "  it '#{name}' do\n#{lines.map { |line| "    #{line}\n" }.join}  end\n"
   end
 
-  # Two tests weakened in one file, and one deleted from another.
+  # One test weakened and another changed in one file, and one deleted from
+  # another. What was weakened is laid out first, and what was only changed
+  # after it, under a line of its own.
   def three_tests_weakened_in_two_files
     given('test/test_basket.rb'   => basket(spec('adds up', 'assert_equal 5, total', 'assert_equal 2, size'), spec('is priced', 'assert_equal 9, price')),
           'test/test_checkout.rb' => basket(spec('takes payment', 'assert paid')))
@@ -30,14 +32,19 @@ describe 'the report at a terminal' do
     text.gsub(/\e\[[\d;]*m/, '')
   end
 
+  # The lines about what stops, and the lines about what is only different.
+  def parts(shown)
+    plain(shown).split('These check something different, which stops nothing:').map { |part| part.lines.map(&:strip) }
+  end
+
   it 'names each file once, with the tests flagged in it underneath' do
     three_tests_weakened_in_two_files
-    lines = plain(shown_in_a_terminal).lines.map(&:strip)
+    weaker, different = parts(shown_in_a_terminal)
 
-    assert_equal 1, lines.count('test/test_basket.rb')
-    assert_operator lines.index('test/test_basket.rb'), :<, lines.index('Basket adds up')
-    assert_operator lines.index('Basket adds up'), :<, lines.index('Basket is priced')
-    assert_operator lines.index('test/test_checkout.rb'), :<, lines.index('Basket takes payment')
+    assert_equal [1, 1], [weaker.count('test/test_basket.rb'), different.count('test/test_basket.rb')]
+    assert_operator weaker.index('test/test_basket.rb'), :<, weaker.index('Basket adds up')
+    assert_operator weaker.index('test/test_checkout.rb'), :<, weaker.index('Basket takes payment')
+    assert_operator different.index('test/test_basket.rb'), :<, different.index('Basket is priced')
   end
 
   it 'puts each rule and its detail under the test it is about' do
@@ -54,10 +61,11 @@ describe 'the report at a terminal' do
     assert_includes shown_in_a_terminal, COLOUR
   end
 
-  it 'ends by counting the tests that got weaker and the files they are in' do
+  it 'ends each part by counting its tests and the files they are in' do
     three_tests_weakened_in_two_files
+    weaker, different = parts(shown_in_a_terminal)
 
-    assert_equal %w[3 2], plain(shown_in_a_terminal).lines.last.scan(/\d+/)
+    assert_equal ['2 tests look weaker in 2 files', '1 test checks something different in 1 file'], [weaker.reject(&:empty?).last, different.last]
   end
 
   it 'keeps its layout and drops the colour for a person who has asked for none' do
@@ -65,7 +73,7 @@ describe 'the report at a terminal' do
     shown = shown_in_a_terminal(environment: { 'NO_COLOR' => '1' })
 
     refute_includes shown, COLOUR
-    assert_equal 1, shown.lines.map(&:strip).count('test/test_basket.rb')
+    assert_equal 2, shown.lines.map(&:strip).count('test/test_basket.rb')
   end
 
   it 'says so when nothing got weaker, and does not leave the screen blank' do

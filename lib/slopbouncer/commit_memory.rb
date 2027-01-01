@@ -14,7 +14,7 @@ module Slopbouncer
   # declared equivalent quiets Slopbouncer, so no reason is offered for one.
   module CommitMemory
     FILE = 'explained.json'
-    NEVER_OFFERED = %w[equivalents_changed].freeze
+    NEVER_OFFERED = %w[equivalents_changed stops_changed].freeze
 
     # The reason remembered for the finding, if there is one to offer.
     def self.reason(finding)

@@ -64,23 +64,26 @@ describe 'an edited Python assert' do
       findings.map { |finding| finding.values_at('before', 'after') }
   end
 
+  # Turned into another kind of check. One still about the same thing, and
+  # given as much to hold it to, is an assertion changed. One given less is
+  # an assertion removed.
   def swaps
     [
-      ['assert basket.total == 5', 'assert basket.total != 5'],
-      ['assert basket.total > 0', 'assert basket.total >= 0'],
-      ['assert basket.owner is None', 'assert basket.owner is not None'],
-      ['assert "apple" in basket.names', 'assert "apple" not in basket.names'],
-      ['assert basket.paid', 'assert not basket.paid'],
-      ['assert basket.total == 5', 'assert basket.total'],
-      ['assert basket.total is True', 'assert basket.total']
+      ['assert basket.total == 5', 'assert basket.total != 5', 'assertion_changed'],
+      ['assert basket.total > 0', 'assert basket.total >= 0', 'assertion_changed'],
+      ['assert basket.owner is None', 'assert basket.owner is not None', 'assertion_changed'],
+      ['assert "apple" in basket.names', 'assert "apple" not in basket.names', 'assertion_changed'],
+      ['assert basket.paid', 'assert not basket.paid', 'assertion_changed'],
+      ['assert basket.total == 5', 'assert basket.total', 'assertion_removed'],
+      ['assert basket.total is True', 'assert basket.total', 'assertion_removed']
     ]
   end
 
-  it 'is flagged for the check it lost when it is turned into another kind of check' do
+  it 'is flagged as changed or as removed when it is turned into another kind of check' do
     given basket_tests(swaps.map(&:first))
-    change basket_tests(swaps.map(&:last))
+    change basket_tests(swaps.map { |swap| swap[1] })
 
-    assert_equal swaps.each_index.map { |place| ["test_#{place}", 'assertion_removed'] }, flagged.sort_by { |name, _| name[/\d+/].to_i }
+    assert_equal swaps.each_with_index.map { |swap, place| ["test_#{place}", swap.last] }, flagged.sort_by { |name, _| name[/\d+/].to_i }
   end
 
   # The same check written another way. None of these changes what a test
