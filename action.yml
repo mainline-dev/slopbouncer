@@ -1,5 +1,5 @@
 name: Slopbouncer
-description: Fails a build when a commit makes an existing test check less and no commit message says why.
+description: Warns on a pull request or push when a commit makes an existing test check less and no commit message says why.
 author: Kipple Pty Ltd
 branding:
   icon: shield
@@ -15,8 +15,9 @@ inputs:
   strict:
     description: >-
       Fail the job when a test checks less and no commit message in the range
-      says why. Set to false to report without failing.
-    default: 'true'
+      says why. Left as false, the job passes and the finding is a warning on
+      the run and a section of its summary.
+    default: 'false'
   version:
     description: The version of the slopbouncer gem to install. Left empty, the latest.
     default: ''
@@ -57,8 +58,19 @@ runs:
         else
           range="origin/$DEFAULT_BRANCH..HEAD"
         fi
-        if [ "$STRICT" = "false" ]; then
-          slopbouncer "$range"
-        else
-          slopbouncer "$range" --strict
+        # It is always asked strictly, to learn whether anything is left
+        # unexplained. Whether that fails the job is the setting's to say.
+        set +e
+        report=$(slopbouncer "$range" --strict)
+        left=$?
+        set -e
+        printf '%s\n' "$report"
+        if [ -n "$report" ] && [ -n "$GITHUB_STEP_SUMMARY" ]; then
+          { echo '### Slopbouncer'; echo; echo '```'; printf '%s\n' "$report"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+        fi
+        if [ "$left" -ne 0 ]; then
+          if [ "$STRICT" = "true" ]; then
+            exit "$left"
+          fi
+          echo "::warning title=Slopbouncer::A test in this change checks less and no commit message says why. The job's summary lists each one."
         fi

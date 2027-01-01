@@ -333,7 +333,7 @@ repos:
 
 Give `rev` the version you want, 0.7.0 or later, then run `pre-commit install`. It is the same commit hook: a commit that makes a test check less is stopped until its message gives the reason under `Test changes:`.
 
-In a GitHub workflow, the action is the plain command with `--strict`. It checks a pull request's commits against the branch it is for, and a push's commits against what was there before it, and fails the job when a test checks less and no commit message in that range says why. Check the whole history out, so the commits it compares are there:
+In a GitHub workflow, the action runs the plain command on a pull request's commits, against the branch it is for, or on a push's commits, against what was there before it. It does not fail the job. When a test checks less and no commit message in that range says why, it puts a warning on the run and lists each finding in the job's summary, where a reviewer will see it. A pipeline is told; it is the commit hook that asks for the reason. Check the whole history out, so the commits it compares are there:
 
 ```yaml
 - uses: actions/checkout@v5
@@ -342,7 +342,7 @@ In a GitHub workflow, the action is the plain command with `--strict`. It checks
 - uses: mainline-dev/slopbouncer@v0.8.0
 ```
 
-It takes four settings, all optional: `range` (the commits to check, such as `origin/main..HEAD`), `strict` (`false` to report without failing the job), `version` (of the gem, the latest when left out) and `setup-ruby` (`false` when the job already has Ruby 3.2 or later).
+It takes four settings, all optional: `range` (the commits to check, such as `origin/main..HEAD`), `strict` (`true` to fail the job for a test that checks less with no reason given), `version` (of the gem, the latest when left out) and `setup-ruby` (`false` when the job already has Ruby 3.2 or later). Think before turning `strict` on: measured on public projects, about one stop in six in Ruby and one in eleven in Python is on a test that did not change, and a reason can only be given in a commit message.
 
 ## RSpec
 

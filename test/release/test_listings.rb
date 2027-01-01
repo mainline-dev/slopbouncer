@@ -41,17 +41,23 @@ describe 'being installed by other tools' do
     end
 
     # Runs the action's own checking step with a stand-in for slopbouncer,
-    # and says how the step ended and what slopbouncer was asked.
+    # which prints one finding. Says how the step ended, what slopbouncer was
+    # asked, what the step printed and what it wrote to the job's summary.
     def check(env)
       Dir.mktmpdir do |dir|
         asked = File.join(dir, 'asked')
-        File.write(File.join(dir, 'slopbouncer'), "#!/bin/sh\necho \"$@\" > #{asked}\nexit ${STAND_IN_ENDS_WITH:-0}\n")
+        summary = File.join(dir, 'summary')
+        File.write(File.join(dir, 'slopbouncer'),
+          "#!/bin/sh\necho \"$@\" > #{asked}\necho 'test/basket_test.rb: Basket adds up: assertion_removed: assert_equal 2, size'\nexit ${STAND_IN_ENDS_WITH:-0}\n")
         FileUtils.chmod('+x', File.join(dir, 'slopbouncer'))
-        blank = { 'RANGE' => '', 'STRICT' => 'true', 'GITHUB_BASE_REF' => '', 'PUSHED_FROM' => '', 'DEFAULT_BRANCH' => 'main' }
-        _, _, status = Open3.capture3(blank.merge(env).merge('PATH' => "#{dir}:#{ENV.fetch('PATH')}"), 'bash', '-c', step('Check the tests')['run'])
-        [status.exitstatus, File.exist?(asked) ? File.read(asked).strip : nil]
+        blank = { 'RANGE' => '', 'STRICT' => 'false', 'GITHUB_BASE_REF' => '', 'PUSHED_FROM' => '', 'DEFAULT_BRANCH' => 'main',
+                  'GITHUB_STEP_SUMMARY' => summary }
+        printed, status = Open3.capture2e(blank.merge(env).merge('PATH' => "#{dir}:#{ENV.fetch('PATH')}"), 'bash', '-c', step('Check the tests')['run'])
+        Run.new(status.exitstatus, File.exist?(asked) ? File.read(asked).strip.sub(/ --strict\z/, '') : nil, printed,
+          File.exist?(summary) ? File.read(summary) : '')
       end
     end
+    Run = Struct.new(:ended, :range, :printed, :summary)
 
     it 'is a composite action, so it runs in the job that checked the code out' do
       assert_equal 'composite', action.dig('runs', 'using')
@@ -67,27 +73,49 @@ describe 'being installed by other tools' do
     end
 
     it 'checks the commits of a pull request against the branch it is for' do
-      assert_equal [0, 'origin/main..HEAD --strict'], check('GITHUB_BASE_REF' => 'main')
+      assert_equal 'origin/main..HEAD', check('GITHUB_BASE_REF' => 'main').range
     end
 
     it 'checks the commits just pushed, on a push' do
-      assert_equal [0, 'abc123..HEAD --strict'], check('PUSHED_FROM' => 'abc123')
+      assert_equal 'abc123..HEAD', check('PUSHED_FROM' => 'abc123').range
     end
 
     it 'checks a new branch against the default branch, since nothing was there before the push' do
-      assert_equal [0, 'origin/trunk..HEAD --strict'], check('PUSHED_FROM' => '0' * 40, 'DEFAULT_BRANCH' => 'trunk')
+      assert_equal 'origin/trunk..HEAD', check('PUSHED_FROM' => '0' * 40, 'DEFAULT_BRANCH' => 'trunk').range
     end
 
     it 'checks the range it is given, whatever started the job' do
-      assert_equal [0, 'v1..v2 --strict'], check('RANGE' => 'v1..v2', 'GITHUB_BASE_REF' => 'main')
+      assert_equal 'v1..v2', check('RANGE' => 'v1..v2', 'GITHUB_BASE_REF' => 'main').range
     end
 
-    it 'only reports, without failing the job, when strict is turned off' do
-      assert_equal [0, 'origin/main..HEAD'], check('GITHUB_BASE_REF' => 'main', 'STRICT' => 'false')
+    # A tripwire in a pipeline tells people. It does not block them: some
+    # stops are on a test that did not change, and a reason can only be given
+    # in a commit message.
+    it 'does not fail the job unless it is asked to be strict' do
+      assert_equal 'false', action.dig('inputs', 'strict', 'default')
+      assert_equal 0, check('GITHUB_BASE_REF' => 'main', 'STAND_IN_ENDS_WITH' => '1').ended
     end
 
-    it 'fails the job when slopbouncer finds a stop that nothing explains' do
-      assert_equal 1, check('GITHUB_BASE_REF' => 'main', 'STAND_IN_ENDS_WITH' => '1').first
+    it 'warns on the run, where a person will see it, when a test checks less and nothing says why' do
+      run = check('GITHUB_BASE_REF' => 'main', 'STAND_IN_ENDS_WITH' => '1')
+
+      assert_match(/^::warning title=Slopbouncer::/, run.printed)
+    end
+
+    it 'says nothing more when every test checks as much as it did' do
+      refute_includes check('GITHUB_BASE_REF' => 'main').printed, '::warning'
+    end
+
+    it 'puts what it found in the summary of the job' do
+      assert_includes check('GITHUB_BASE_REF' => 'main', 'STAND_IN_ENDS_WITH' => '1').summary, 'Basket adds up: assertion_removed'
+    end
+
+    it 'fails the job, when strict, for a test that checks less with no reason given' do
+      assert_equal 1, check('GITHUB_BASE_REF' => 'main', 'STRICT' => 'true', 'STAND_IN_ENDS_WITH' => '1').ended
+    end
+
+    it 'passes the job, when strict, when nothing is left unexplained' do
+      assert_equal 0, check('GITHUB_BASE_REF' => 'main', 'STRICT' => 'true').ended
     end
   end
 
