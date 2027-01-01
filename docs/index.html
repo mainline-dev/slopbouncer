@@ -3,11 +3,11 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Slopbouncer: a commit hook that catches weakened Ruby tests</title>
-<meta name="description" content="A commit hook that catches weakened Ruby tests, whoever weakened them. A commit that weakens an existing test is stopped until its message says which behaviour changed and why.">
+<title>Slopbouncer: a tripwire for weakened tests, in Ruby and Python</title>
+<meta name="description" content="A commit hook that stops a commit when an existing test checks less, until its message says why. Reads Ruby and Python tests. Measured on about 1,000 real changes from public projects.">
 <link rel="canonical" href="https://slopbouncer.com/">
-<meta property="og:title" content="Slopbouncer: a commit hook that catches weakened Ruby tests">
-<meta property="og:description" content="A commit hook that catches weakened Ruby tests, whoever weakened them.">
+<meta property="og:title" content="Slopbouncer: a tripwire for weakened tests, in Ruby and Python">
+<meta property="og:description" content="A commit hook that stops a commit when an existing test checks less, until its message says why.">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://slopbouncer.com/">
 <style>
@@ -26,7 +26,7 @@
   li:first-child { border-top:0; }
   li span { color: var(--muted); }
   pre { margin:0; padding:16px; overflow-x:auto; white-space:pre-wrap; overflow-wrap:anywhere; border:1px solid var(--line); border-radius:8px; background:var(--panel); font: 14px/1.6 ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--text); }
-  pre + p, ul + p { margin-top: 16px; }
+  pre + p, ul + p, .scroll + p { margin-top: 16px; }
   code { font: 14px/1.6 ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--muted); }
   li code { float: right; }
   @media (max-width: 560px) { li code { float: none; display: block; } }
@@ -36,24 +36,73 @@
   .status { font: 13px/1 ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--muted); }
   footer { margin-top: 64px; padding-top: 20px; border-top:1px solid var(--line); font-size: 14px; color: var(--muted); }
   footer a, p a { color: var(--accent); text-decoration: none; }
+  table { width:100%; border-collapse:collapse; border:1px solid var(--line); border-radius:8px; background:var(--panel); font-variant-numeric: tabular-nums; }
+  th, td { text-align:left; padding: 11px 16px; border-top:1px solid var(--line); color:var(--text); vertical-align:top; }
+  thead th { border-top:0; font: 600 12px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing:.1em; text-transform:uppercase; color:var(--muted); }
+  td.n, th.n { text-align:right; white-space:nowrap; }
+  td.n b { font-weight:600; color:var(--accent); }
+  .scroll { overflow-x:auto; }
+  p.small { font-size:15px; }
+  li b { font-weight:600; }
 </style>
 </head>
 <body>
 <main>
-  <div class="eyebrow">A commit hook for Ruby tests</div>
-  <h1>Slopbouncer stops a commit that weakens a test until its message says why.</h1>
-  <p class="lead">A coding agent's job is to make the checks pass. One way is to weaken the check. When a commit weakens an existing test, Slopbouncer stops it until the commit message says which behaviour changed and why, whoever made the commit: a person, or an agent working for one.</p>
-  <p>It reads code and never runs it, so it takes a fraction of a second.</p>
+  <div class="eyebrow">A tripwire for tests, in Ruby and Python</div>
+  <h1>Slopbouncer stops a commit that makes a test <b>check less</b>, until its message says why.</h1>
+  <p class="lead">A coding agent's job is to make the checks pass. One way is to weaken the check: remove an assertion, skip the test, delete it. Slopbouncer stops that commit until the message says which behaviour changed and why, whoever made the commit: a person, or an agent working for one.</p>
+  <p>It reads code and never runs it, so a commit is checked in under a second.</p>
 
   <div class="actions">
     <a class="btn" href="https://github.com/mainline-dev/slopbouncer">View on GitHub</a>
-    <span class="status">Status: in development. Reads Ruby tests: Minitest and RSpec.</span>
+    <span class="status">Reads Ruby (Minitest, RSpec) and Python (pytest, unittest).</span>
   </div>
+
+  <h2>Measured on real commits</h2>
+  <p>We ran it on about 1,000 changes to test files, drawn at random from the history of 77 public Ruby and Python projects. Each change was read by two AI models from different makers, which saw neither Slopbouncer's answer nor each other's, and said whether a test that already existed now checks less.</p>
+  <div class="scroll"><table>
+    <thead><tr><th></th><th class="n">Ruby</th><th class="n">Python</th></tr></thead>
+    <tbody>
+      <tr><td>Changes to a test file that it stops</td><td class="n"><b>16%</b></td><td class="n"><b>12%</b></td></tr>
+      <tr><td>Of its stops, a test really checks less</td><td class="n"><b>71%</b></td><td class="n"><b>83%</b></td></tr>
+      <tr><td>Of its stops, a test checks something different</td><td class="n">13%</td><td class="n">8%</td></tr>
+      <tr><td>Of its stops, nothing a test checks had changed</td><td class="n">16%</td><td class="n">9%</td></tr>
+      <tr><td>Of the changes where a test checks less, it stops</td><td class="n"><b>79%</b></td><td class="n"><b>70%</b></td></tr>
+    </tbody>
+  </table></div>
+  <p class="small">489 Ruby changes and 535 Python changes were scored. The two readers agreed on 91% and 95% of them, and a third reading settled the rest. So it is a tripwire, not a proof: about one stop in six in Ruby, and one in eleven in Python, is on a test that did not change, and it misses between a fifth and a third of the weakenings a careful reader finds.</p>
+
+  <h2>What stops a commit</h2>
+  <ul>
+    <li>An assertion removed from an existing test, or swapped for one that is given less</li>
+    <li>A test deleted, or its file moved out of the test directories, where its tests no longer run</li>
+    <li>A test skipped, marked pending or expected to fail, or given one more way to be skipped</li>
+    <li>A test left with no assertions at all</li>
+    <li>A test file that no longer parses, so it cannot be checked</li>
+    <li>A change to the settings that decide what stops</li>
+  </ul>
+
+  <h2>What it only notes</h2>
+  <p>A test that checks something different nearly always follows a change that was meant. These are listed, stop nothing and need no reason:</p>
+  <ul>
+    <li>An expected value edited</li>
+    <li>The thing an assertion checks edited</li>
+    <li>An assertion turned into another kind about the same thing</li>
+    <li>A helper that tests assert through changed <span>(reported once, with how many tests depend on it)</span></li>
+  </ul>
+
+  <h2>What it leaves alone</h2>
+  <ul>
+    <li>New tests added with new code <span>(that is what test-driven development looks like)</span></li>
+    <li>Tests that gained assertions</li>
+    <li>Renamed or moved tests whose checks are unchanged</li>
+    <li>A skip taken away</li>
+  </ul>
 
   <h2>Setting it up</h2>
 <pre><span class="d">$</span> gem install slopbouncer
 <span class="d">$</span> slopbouncer install</pre>
-  <p>It needs Ruby 3.2 or later and git. This sets up git's <code>commit-msg</code> hook, so every commit is checked, whoever or whatever makes it. Name your coding agent to set it up for that agent too:</p>
+  <p>It needs Ruby 3.2 or later and git. A Python project needs nothing more: the Python reader is part of the gem, and Python itself is never run. This sets up git's <code>commit-msg</code> hook, so every commit is checked, whoever or whatever makes it. Name your coding agent to set it up for that agent too:</p>
   <ul>
     <li>Claude Code <code>slopbouncer install claude-code</code></li>
     <li>Cursor <code>slopbouncer install cursor</code></li>
@@ -63,7 +112,7 @@
   <p>For Claude Code this also adds rules that stop it skipping the hook with <code>--no-verify</code>, <code>-n</code> or <code>core.hooksPath</code>. When the hook cannot run, it says the commit was not checked and lets it through.</p>
 
   <h2>When it stops a commit</h2>
-  <p>It reads only what the commit will hold: the test files as staged. A commit that changes no tests, or only adds them, goes through without a word. One that weakens an existing test is stopped, with a line for each finding and the lines to add to the commit message:</p>
+  <p>It reads only what the commit will hold: the test files as staged. A commit that changes no tests, or only adds them, goes through without a word. One that makes an existing test check less is stopped, with a line for each finding and the lines to add to the commit message:</p>
 <pre>Slopbouncer: this commit looks to weaken 1 existing test.
 
 test/basket_test.rb: Basket adds up: assertion_removed: assert_equal 2, size
@@ -82,40 +131,14 @@ Test changes:
 <pre>Test changes:
 - test/till_test.rb: the till is its own gem now</pre>
 
-  <h2>What it flags</h2>
-  <ul>
-    <li>An assertion removed from an existing test</li>
-    <li>An assertion swapped for another kind <span>(unless you have declared the two equivalent)</span></li>
-    <li>An expected value edited</li>
-    <li>A test deleted, skipped or marked pending</li>
-    <li>A test file moved out of the test directories, where its tests no longer run</li>
-    <li>A test file that no longer parses, so it cannot be checked</li>
-    <li>A test left with no assertions at all</li>
-  </ul>
-
-  <h2>What it leaves alone</h2>
-  <ul>
-    <li>New tests added with new code <span>(that is what test-driven development looks like)</span></li>
-    <li>Tests that gained assertions</li>
-    <li>Renamed or moved tests whose checks are unchanged</li>
-  </ul>
-
   <h2>Turn-end hooks for coding agents</h2>
   <p>Slopbouncer can also check an agent's work each time the agent is about to finish, before anything is committed. This is off unless you set it up:</p>
 <pre><span class="d">$</span> slopbouncer install claude-code --turn-end</pre>
-  <p>When the agent is about to finish and has weakened an existing test, it is sent back once and told which tests, with two ways to answer:</p>
-<pre>Slopbouncer: this change looks to weaken 2 existing tests.
-
-test/checkout_test.rb: Checkout lets a guest pay: assertion_removed: assert_equal 'paid', order.status
-test/refund_test.rb: Refund refunds part of an order: expected_value_changed: 100 → 90
-
-For each one, do one of two things before you finish:
-1. Put the test back as it was, and make the code pass it.
-2. Leave the change, and tell the person which behaviour changed and why the test had to change with it.</pre>
+  <p>When the agent is about to finish and an existing test checks less, it is sent back once and told which tests, with two ways to answer: put the test back as it was and make the code pass it, or leave the change and tell the person which behaviour changed and why. Notes are shown to it and ask for nothing.</p>
   <p>The same option works for Cursor, Gemini CLI and Codex. Claude Code is the one it has been run under so far. The Cursor, Gemini CLI and Codex hooks are written to those agents' published hook contracts and have not yet been run inside the agents themselves.</p>
 
   <h2>Running it yourself and in a pipeline</h2>
-  <p>Anyone can get round a hook with <code>--no-verify</code>, so keep running the plain command where a person will see it. In a pipeline, or before a push, it is the backstop to the hook. It reads only the commits on the branch, from where it left <code>main</code>, and keeps the hook's policy: a finding that a commit message in the range explains is listed with its reason.</p>
+  <p>Anyone can get round a hook with <code>--no-verify</code>, so keep running the plain command where a person will see it. In a pipeline, or before a push, it is the backstop to the hook. It reads only the commits on the branch, from where it left <code>main</code>, and keeps the hook's policy: a finding that a commit message in the range explains is listed with its reason. With <code>--strict</code> it fails a build only on a stop that no message explains.</p>
 <pre><span class="d">$ slopbouncer main..HEAD</span>
 
 <b>test/basket_test.rb</b>
@@ -126,15 +149,29 @@ For each one, do one of two things before you finish:
   Checkout lets a guest pay
     <span class="r">assertion_removed</span>  assert_equal "paid", order.status
 
+2 tests look weaker in 2 files
+
+These check something different, which stops nothing:
+
 <b>test/refund_test.rb</b>
   Refund refunds part of an order
-    <span class="w">expected_value_changed</span>  100 → 90
+    <span class="d">expected_value_changed</span>  100 → 90
 
-3 tests look weaker in 3 files</pre>
+1 test checks something different in 1 file</pre>
+
+  <h2>Choosing what stops</h2>
+  <p>A project can move a rule from one side to the other in <code>.slopbouncer.yml</code>. To stop for every finding, as versions before this one did, name the four that only note:</p>
+<pre>stops:
+  - expected_value_changed
+  - subject_changed
+  - assertion_changed
+  - helper_changed</pre>
+  <p>A change to these settings is itself a stop, in the same commit, so they cannot be loosened unseen.</p>
 
   <h2>Its limits</h2>
   <p>Slopbouncer catches tests that are visibly weaker. A test that looks thorough and checks nothing needs mutation testing, which is slower and runs the code. Use both: Slopbouncer on every change, mutation testing behind it.</p>
-  <p>It cannot see intent. A test changed on purpose, because the behaviour changed, is flagged the same way as one weakened to get a build to pass. The commit hook asks for the reason and lets the commit through once it is given. The plain command reads the same reasons from the commit messages, and with <code>--strict</code> fails a build only on what none of them explains.</p>
+  <p>It cannot see intent. A test weakened on purpose, because a feature was removed, is stopped the same way as one weakened to get a build to pass. The commit hook asks for the reason and lets the commit through once it is given.</p>
+  <p>What it is known to miss: a skip applied through a project's own marker or helper, a change to set-up or a mock that alters what an untouched assertion checks, and an assertion swapped for a looser one that is given the same things, which it notes without stopping.</p>
 
   <footer>
     Slopbouncer is open source, from the makers of <a href="https://mainline.dev">Mainline</a>. © 2026 Kipple Pty Ltd.
