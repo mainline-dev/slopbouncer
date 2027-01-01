@@ -20,8 +20,10 @@ module Slopbouncer
 
       # either_way: the check is the same with its sides swapped, as
       # total == 5 is 5 == total, so its form holds them in an order of
-      # their own.
-      def initialize(method:, arguments:, source:, forms:, sides:, names:, bound: {}, either_way: false)
+      # their own. bound: what each variable of the test is set to, and
+      # where, and at: where in the test the assertion stands, so a variable
+      # set more than once is read as it was last set before the assertion.
+      def initialize(method:, arguments:, source:, forms:, sides:, names:, bound: {}, at: 0, either_way: false)
         @method = method
         @arguments = arguments
         @source = source
@@ -29,12 +31,13 @@ module Slopbouncer
         @sides = sides
         @names = names
         @bound = bound
+        @at = at
         @either_way = either_way
         @form = [method, *ordered(forms)]
       end
 
       def unfolded
-        @unfolded ||= @bound.empty? ? @form : [@method, *ordered(@forms.map { |form| unfold(form, 0) })]
+        @unfolded ||= @bound.empty? ? @form : [@method, *ordered(@forms.map { |form| unfold(form, @at, 0) })]
       end
 
       private
@@ -43,11 +46,16 @@ module Slopbouncer
         @either_way ? forms.sort_by(&:hash) : forms
       end
 
-      def unfold(form, depth)
+      # A name is replaced by what it was last set to before the place it
+      # is read, and the names in that by what they were set to before it.
+      def unfold(form, at, depth)
         return form unless form.is_a?(Array)
 
-        given = @bound[form[1]] if form.size == 2 && form[0] == :name && depth < DEPTH
-        given ? unfold(given, depth + 1) : form.map { |part| unfold(part, depth) }
+        if form.size == 2 && form[0] == :name && depth < DEPTH
+          place, given = @bound[form[1]]&.reverse_each&.find { |set_at, _| set_at < at }
+          return unfold(given, place, depth + 1) if given
+        end
+        form.map { |part| unfold(part, at, depth) }
       end
     end
 
@@ -605,7 +613,6 @@ module Slopbouncer
           loops << inner if inner.type == :for
           skipping ||= skips?(inner)
         end
-        @bound.compact!
         @made = {}.compare_by_identity
         asserting.each { |found| @made[found] = assertion(found) }
         loops.each { |loop| @made[loop] = looped(loop) }
@@ -637,7 +644,7 @@ module Slopbouncer
       # What a name stands for, when the test or the file sets it once to
       # something written out.
       def named(node)
-        node.type == :name ? @set[node.parts[0]] || @tables[node.parts[0]] || node : node
+        node.type == :name ? set_before(node.parts[0], node.first) || @tables[node.parts[0]] || node : node
       end
 
       # The names and values of a dictionary looped over with .items().
@@ -648,42 +655,49 @@ module Slopbouncer
         held.parts[0].select(&:first) if held.type == :dict
       end
 
-      # What each variable of a test is set to, for a variable set once: by
-      # =, by with ... as, or by a for loop. One set twice is not followed.
+      # What each variable of a test is set to, and where: by =, by
+      # with ... as, or by a for loop. A variable set more than once is read,
+      # where it is used, as it was last set before that.
       def bind(node)
         case node.type
         when :assign
-          node.parts[0].each { |target| bound(target, node.parts[1].form) }
-          name = node.parts[0].first.parts[0] if node.parts[0].size == 1 && node.parts[0].first.type == :name
-          @set[name] = @set.key?(name) ? nil : node.parts[1] if name
+          node.parts[0].each { |target| bound(target, node.parts[1].form, node.first) }
+          set(node.parts[0].first, node.parts[1], node.first) if node.parts[0].size == 1
         when :annotated, :walrus
           return unless node.parts[1]
 
-          bound(node.parts[0], node.parts[1].form)
-          name = node.parts[0].parts[0] if node.type == :annotated && node.parts[0].type == :name
-          @set[name] = @set.key?(name) ? nil : node.parts[1] if name
-        when :augmented then bound(node.parts[0], nil)
-        when :item then bound(node.parts[1], [:entered, node.parts[0].form]) if node.parts[1]
-        when :for, :clause then bound(node.parts[0], [:each, node.parts[1].form])
+          bound(node.parts[0], node.parts[1].form, node.first)
+          set(node.parts[0], node.parts[1], node.first) if node.type == :annotated
+        when :augmented then bound(node.parts[0], nil, node.first)
+        when :item then bound(node.parts[1], [:entered, node.parts[0].form], node.first) if node.parts[1]
+        when :for then bound(node.parts[0], [:each, node.parts[1].form], node.first)
         end
       end
 
-      def bound(target, value)
+      def bound(target, value, at)
         case target.type
-        when :name
-          name = target.parts[0]
-          @bound[name] = @bound.key?(name) ? nil : value
+        when :name then (@bound[target.parts[0]] ||= []) << [at, value]
         when :tuple, :list
-          target.parts[0].each_with_index { |inner, place| bound(inner, value && [:part, place, value]) }
-        when :star then bound(target.parts[0], value && [:rest, value])
+          target.parts[0].each_with_index { |inner, place| bound(inner, value && [:part, place, value], at) }
+        when :star then bound(target.parts[0], value && [:rest, value], at)
         end
+      end
+
+      # A name set to a value with =, kept as it was written.
+      def set(target, value, at)
+        (@set[target.parts[0]] ||= []) << [at, value] if target.type == :name
+      end
+
+      # What a name was last set to with = before a place in the test.
+      def set_before(name, at)
+        @set[name]&.reverse_each&.find { |set_at, _| set_at < at }&.last
       end
 
       # A value a test is given from its rows is known by the column it
       # comes from, whatever the column is called.
       def columns_bound(node)
         columns = node.parts[3].flat_map { |decorator| parametrized(decorator)&.first || [] }
-        columns.each_with_index.to_h { |column, place| [column.b, [:column, place]] }
+        columns.each_with_index.to_h { |column, place| [column.b, [[-1, [:column, place]]]] }
       end
 
       # A number for each statement of a body, in order: for the check it
@@ -820,19 +834,46 @@ module Slopbouncer
         ran, shown = run_to_raise(node, plain.drop(key.include?('regex') ? 2 : 1))
         expected = plain.first(1)
         check = Assertion.new(method: kind, arguments: expected.map { |part| @tree.text(part) } + [shown].compact, source: @tree.text(node),
-          forms: expected.map(&:form) + [ran].compact, sides: expected.map { :expected } + [:subject], names: names_in(node), bound: @bound)
+          forms: expected.map(&:form) + [ran].compact, sides: expected.map { :expected } + [:subject], names: names_in(node),
+          bound: @bound, at: node.first)
         [check, (made(node, "#{kind} match", [match], %i[expected]) if match)].compact
       end
 
       # What must raise: the block under a with, or the function and
-      # arguments handed to the call, read as the call they make.
+      # arguments handed to the call, read as the call they make. Checks
+      # written inside the block are not part of it: they are read on
+      # their own.
       def run_to_raise(node, called)
-        block = @blocks[node]
-        return [PythonSyntax.form(block), @tree.text(block.first, block.last)] if block && !block.empty?
+        block = @blocks[node]&.reject { |statement| check?(statement) }
+        return [block.map { |statement| ran(statement) }, @tree.text(block.first, block.last)] if block && !block.empty?
         return if called.empty?
 
         function, *arguments = called
+        return spelled(function) if arguments.empty? && function.type == :str
+
         [[[:expr, [:call, function.form, arguments.map(&:form)]]], "#{@tree.text(function)}(#{arguments.map { |argument| @tree.text(argument) }.join(', ')})"]
+      end
+
+      def check?(statement)
+        statement = statement.parts[0] if statement.type == :expr
+        statement = statement.parts[0] if statement.type == :await
+        asserts?(statement)
+      end
+
+      # paid = basket.pay(card) under a block that must raise is there for
+      # basket.pay(card).
+      def ran(statement)
+        form = statement.form
+        form.first == :assign ? [:expr, form.last] : form
+      end
+
+      # pytest once took what must raise as a string of code:
+      # pytest.raises(Declined, "basket.pay(card)").
+      def spelled(code)
+        written = code.form.last
+        [PythonSyntax.parse("#{written}\n").root.parts[0].map { |statement| ran(statement) }, written.dup.force_encoding(Encoding::UTF_8).scrub]
+      rescue PythonSyntax::Error
+        [code.form, @tree.text(code)]
       end
 
       # What a mock must have been called with, or the lines some output
@@ -973,15 +1014,15 @@ module Slopbouncer
       # either_way: the check is the same with its two sides swapped, as
       # total == 5 is 5 == total.
       #
-      # An argument that is only a name the test sets once, as result and
+      # An argument that is only a name the test sets, as result and
       # expected are in assert_frame_equal(result, expected), is read as
-      # what it was set to: the name is the test's own word for it.
+      # what it was last set to: the name is the test's own word for it.
       def made(node, method, parts, sides, either_way: false)
-        parts = parts.map { |part| (@set[part.parts[0]] if part.type == :name) || part }
+        parts = parts.map { |part| (set_before(part.parts[0], node.first) if part.type == :name) || part }
         forms = parts.map(&:form)
         Assertion.new(method: method, arguments: parts.map { |part| @tree.text(part) }, source: @tree.text(node),
           forms: forms, sides: sides, names: (names_in(node) + parts.flat_map { |part| names_in(part) } + given_to(parts, sides)).uniq,
-          bound: @bound, either_way: either_way)
+          bound: @bound, at: node.first, either_way: either_way)
       end
 
       # What an assertion goes through: the functions it calls.

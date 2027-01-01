@@ -60,6 +60,7 @@ module Slopbouncer
                   when :attr then attribute
                   when :call then Same.call(plain) || plain
                   when :binary then Same.joined(plain) || plain
+                  when :raise then raised
                   else plain
                   end
       end
@@ -74,6 +75,13 @@ module Slopbouncer
       def annotated
         target, value = @parts
         value ? [:assign, [target.form], value.form] : [:declared, target.form]
+      end
+
+      # raise Declined() with nothing in the brackets is raise Declined.
+      def raised
+        form = plain
+        bare = form[1].is_a?(Array) && form[1].first == :call && form[1][2].empty?
+        bare ? [:raise, form[1][1], form[2]] : form
       end
 
       # self.basket in a method is the basket a function is given, so a test
@@ -130,9 +138,21 @@ module Slopbouncer
         elsif name == 'dict' && arguments.all? { |argument| argument.first == :keyword }
           [:dict, arguments.map { |_, key, value| [[:str, key], value] }]
         elsif arguments.size > 1 then nil
+        elsif %i[generator list_made].include?(first.first) then made(name, first)
         elsif name == 'set' && %i[list tuple].include?(first.first) then [:set, first[1]]
         elsif (name == 'str' && first.first == :str) || (name == 'bytes' && first.first == :bytes) then first
         else marked(name, first)
+        end
+      end
+
+      # list(...), set(...) and dict(...) round a generator are the
+      # comprehension that makes the same thing.
+      def self.made(name, generator)
+        _, item, clauses = generator
+        case name
+        when 'list' then [:list_made, item, clauses]
+        when 'set' then [:set_made, item, clauses]
+        when 'dict' then [:dict_made, *item[1], clauses] if item.first == :tuple && item[1].size == 2
         end
       end
 
@@ -180,7 +200,7 @@ module Slopbouncer
         else [[:field, form, '']]
         end
       end
-      private_class_method :built, :marked, :asked, :text?, :pieces
+      private_class_method :built, :made, :marked, :asked, :text?, :pieces
     end
 
     # A string with places filled in, as the text it holds and the

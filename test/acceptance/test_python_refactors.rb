@@ -44,6 +44,13 @@ describe 'a Python test that was only tidied' do
       ['assert basket.label == "%s items" % str(count)', 'assert basket.label == f"{count} items"'],
       ['assert basket.paid_at < datetime.now(timezone.utc)', 'assert basket.paid_at < datetime.now(datetime.UTC)'],
       ['assert False, "not reached"', 'pytest.fail("not reached")'],
+      ['assert basket.prices == dict((item.name, item.price) for item in basket.items)', 'assert basket.prices == {item.name: item.price for item in basket.items}'],
+      ['assert basket.names == set([item.name for item in basket.items])', 'assert basket.names == {item.name for item in basket.items}'],
+      ["with pytest.raises(Declined):\n        raise Declined()", "with pytest.raises(Declined):\n        raise Declined"],
+      ["with pytest.raises(Declined):\n        paid = basket.pay(card)", "with pytest.raises(Declined):\n        basket.pay(card)"],
+      ['pytest.raises(Declined, "basket.pay(card)")', "with pytest.raises(Declined):\n        basket.pay(card)"],
+      ["with pytest.raises(Declined) as e:\n        basket.pay(card)\n        assert 'funds' in str(e.value)",
+       "with pytest.raises(Declined) as e:\n        basket.pay(card)\n    assert 'funds' in str(e.value)"],
       ["cases = [(2, 5), (3, 6)]  # type: List[Tuple[int, int]]\n    for size, total in cases:\n        assert basket.grow(size) == total",
        "cases: List[Tuple[int, int]] = [(2, 5), (3, 6)]\n    for size, total in cases:\n        assert basket.grow(size) == total"]
     ]
@@ -64,7 +71,10 @@ describe 'a Python test that was only tidied' do
       ["with pytest.raises(Declined) as e:\n        basket.pay()\n    assert 'funds' in str(e.value)",
        "with pytest.raises(Declined) as excinfo:\n        basket.pay()\n    assert 'funds' in str(excinfo.value)"],
       ["first, second = basket.split()\n    assert first.total == 2", "one, two = basket.split()\n    assert one.total == 2"],
-      ["for item in basket.items:\n        assert item.price > 0", "for each in basket.items:\n        assert each.price > 0"]
+      ["for item in basket.items:\n        assert item.price > 0", "for each in basket.items:\n        assert each.price > 0"],
+      ["rv = till.charge(5)\n    assert rv.ok\n    rv = till.refund(5)\n    assert rv.ok",
+       "charged = till.charge(5)\n    assert charged.ok\n    refunded = till.refund(5)\n    assert refunded.ok"],
+      ["assert till.charge(5).ok\n    assert till.refund(5).ok", "rv = till.charge(5)\n    assert rv.ok\n    rv = till.refund(5)\n    assert rv.ok"]
     ]
   end
 
@@ -80,6 +90,13 @@ describe 'a Python test that was only tidied' do
     change basket_tests(["response = till.charge(5)\n    refunded = till.refund(5)\n    assert refunded.ok"])
 
     assert_equal [%w[test_0 subject_changed]], flagged
+  end
+
+  it 'is flagged once when a variable it sets twice is given something else the second time' do
+    given basket_tests(["rv = till.charge(5)\n    assert rv == 5\n    rv = till.refund(5)\n    assert rv == 5"])
+    change basket_tests(["rv = till.charge(5)\n    assert rv == 5\n    rv = till.refund(6)\n    assert rv == 5"])
+
+    assert_equal [['subject_changed', 'till.refund(5)', 'till.refund(6)']], findings.map { |finding| finding.values_at('rule', 'before', 'after') }
   end
 
   it 'is not flagged when what it imports is given another name' do
