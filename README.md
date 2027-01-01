@@ -291,7 +291,7 @@ A test is a function whose name starts with `test`, at the top of a file or in a
 - mock's `assert_called_once_with` and the rest: the mock is the thing checked and the arguments are what is expected.
 - Any other call whose name starts with `assert`: numpy's and pandas' testing helpers, Django's `assertContains` and `assertRedirects`, your own `assert_paid`. One named for being equal or close, such as `assert_allclose` or `assertQuerySetEqual`, compares its first two arguments.
 - A chain from `expect(...)` or `assert_that(...)`, as Playwright's `expect(page).to_have_title("Basket")`.
-- A call that is a whole statement, or what a `with` block is given, and whose name starts with `check`, `verify` or `expect`, as `check_total(basket, 5)` and `with expect_warnings(...)`. So are pytester's `fnmatch_lines` and its like, and the short names SQLAlchemy's tests use, `is_`, `in_`, `is_true`.
+- A call that is a whole statement, or what a `with` block is given, and whose name starts with `check`, `verify`, `expect`, `raises` or `warns`, as `check_total(basket, 5)` and `with expect_warnings(...)`, or is `does_not_raise`. So are pytester's `fnmatch_lines` and its like, and the short names SQLAlchemy's tests use, `is_`, `in_`, `is_true`.
 - A call to a function in the same file that itself makes assertions. Such a function is a helper the tests check through, and needs no naming in `.slopbouncer.yml`.
 - A function you name under `assertions` in `.slopbouncer.yml`, by the name it is called by.
 
@@ -317,7 +317,7 @@ A function defined among the tests that changed is reported once as `helper_chan
 
 These are read as the same code, so none of them is flagged:
 
-- White space, line breaks, comments, a test's docstring, brackets round an expression, a trailing comma, and the order of imports.
+- White space, line breaks, comments, a test's docstring, brackets round an expression, a trailing comma, and the imports at the top of the file.
 - A string's quotes and its `u`, `r` or `f` prefix, strings written side by side or joined with `+`, and a number's underscores, letter case and trailing `L`.
 - A string filled in with `%s`, with `.format()` or as an f-string. `"gift".encode("utf-8")` and `b"gift"`. `dict()` and `{}`, `set([2, 3])` and `{2, 3}`, `list(...)`, `set(...)` or `dict(...)` round a generator and the comprehension that makes the same thing, `str("gift")`, `u("gift")` and `"gift"`, `IOError` and `OSError`, `super(Basket, self)` and `super()`, `raise Declined()` and `raise Declined`, `datetime.timezone.utc` and `datetime.UTC`.
 - Type hints on a variable, a parameter or a return value.
@@ -341,7 +341,7 @@ Slopbouncer is a Ruby gem, and the hook has to give the same answer wherever a c
 ### What it gets wrong in Python
 
 - A test file is tokenised and parsed in Ruby, which is slower than Ruby's own parser reading Ruby. A commit that changes a few test files of ordinary size takes about as long as it does for Ruby. One that changes hundreds, or files of many thousands of lines, takes seconds. So does one that changes a helper outside the test files whose name hundreds of test files mention, since each of those is read to count the tests that assert through it.
-- A helper defined in another file, such as a base class's `check_html`, is only known to assert when its name starts with `assert`, `check`, `verify` or `expect`, or you name it in `.slopbouncer.yml`. A test that asserts only through other helpers looks like a test with no assertions, and is reported as `no_assertions` when it is touched.
+- A helper defined in another file, such as a base class's `check_html`, is only known to assert when its name starts with `assert`, `check`, `verify`, `expect`, `raises` or `warns`, or you name it in `.slopbouncer.yml`. A test that asserts only through other helpers looks like a test with no assertions, and is reported as `no_assertions` when it is touched.
 - A test that asserts nothing on purpose, because it only has to run without raising, is reported as `no_assertions` when a change touches a call it makes or a `with` block it opens. A change to a line that only sets a variable is not counted as touching it, where for Ruby any change to the test is.
 - A test that is renamed and has most of its lines changed in one commit reads as one test deleted and another added.
 - Tests changed to take a fixture in place of a variable they set up themselves, as `c = app.test_client()` gives way to a `client` argument, are reported as `subject_changed`: Slopbouncer cannot know that the fixture gives the test the same thing.
