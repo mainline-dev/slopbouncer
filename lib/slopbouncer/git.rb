@@ -100,6 +100,23 @@ module Slopbouncer
       listed.lines.map(&:chomp)
     end
 
+    # What each of several files holds at a commit or as staged, asked of
+    # git in one go. A file git cannot give is left out.
+    def self.show_all(revision, paths)
+      return {} if paths.empty?
+
+      named = paths.map { |path| revision == STAGED ? ":#{path}" : "#{revision}:#{path}" }
+      output, _error, status = Open3.capture3('git', 'cat-file', '--batch', stdin_data: "#{named.join("\n")}\n", binmode: true)
+      return {} unless status.success?
+
+      paths.each_with_object({}) do |path, held|
+        header, output = output.split("\n", 2)
+        size = header.to_s[/ blob (\d+)\z/, 1] or next
+        held[path] = output.byteslice(0, size.to_i)
+        output = output.byteslice((size.to_i + 1)..).to_s
+      end
+    end
+
     # The files matching a pattern that hold any of these words, at a
     # commit, as staged, or in the working tree when no commit is given.
     def self.naming(words, revision, pattern)

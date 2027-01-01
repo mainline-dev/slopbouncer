@@ -42,6 +42,12 @@ module Slopbouncer
       def self.test_files_naming(_names, revision)
         Git.files(revision).select { |file| test_file?(file) }
       end
+
+      # What these files hold, where it is worth asking for them together:
+      # for Ruby each is asked for when it is read.
+      def self.held(_files, _revision)
+        {}
+      end
     end
 
     # pytest and unittest.
@@ -78,6 +84,11 @@ module Slopbouncer
       # hold thousands of test files, so git is asked which ones to read.
       def self.test_files_naming(names, revision)
         Git.naming(names, revision, '*.py').select { |file| test_file?(file) }
+      end
+
+      # What these files hold, asked of git in one go. There can be hundreds.
+      def self.held(files, revision)
+        revision ? Git.show_all(revision, files) : {}
       end
 
       def self.equivalents(groups)

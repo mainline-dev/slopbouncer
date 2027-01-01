@@ -102,7 +102,7 @@ module Slopbouncer
   # cannot judge such a change, so it asks for it to be looked at.
   def self.helpers_changed(changes, base, head, helpers, held)
     read = {}
-    tests_in = ->(language, file) { read[file] ||= tests_at(head, file, language, helpers) }
+    tests_in = ->(language, file, source = nil) { read[file] ||= tests_at(head, file, language, helpers, source) }
     changes.flat_map do |changed|
       language = Languages.among_tests(changed.after_path) if changed.before_path && changed.after_path
       language ? changed_helpers(changed, [base, head], helpers, language, tests_in, held) : []
@@ -133,11 +133,15 @@ module Slopbouncer
   # file read once however many helpers changed.
   def self.dependants_of(source, altered, head, helpers, language, tests_in)
     own = language.tests.in(source, helpers: helpers)
-    own.any? ? own : language.test_files_naming(altered, head).flat_map { |file| tests_in.call(language, file) }
+    return own if own.any?
+
+    files = language.test_files_naming(altered, head)
+    held = language.held(files, head)
+    files.flat_map { |file| tests_in.call(language, file, held[file]) }
   end
 
-  def self.tests_at(head, file, language, helpers)
-    language.tests.in(Git.show(head, file), helpers: helpers)
+  def self.tests_at(head, file, language, helpers, source = nil)
+    language.tests.in(source || Git.show(head, file), helpers: helpers)
   rescue Errno::ENOENT
     []
   end

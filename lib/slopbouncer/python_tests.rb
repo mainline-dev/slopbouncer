@@ -324,7 +324,8 @@ module Slopbouncer
         found = {}
         Reader.definitions(body) do |definition|
           name, takes, statements = definition.parts
-          next if name.start_with?('test')
+          # Python calls __init__ and its like itself: no test asserts through one by name.
+          next if name.start_with?('test') || name.match?(/\A__\w+__\z/)
 
           statements = statements.drop(1) if Reader.described?(statements.first)
           @given = []
