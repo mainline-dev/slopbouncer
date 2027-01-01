@@ -7,6 +7,8 @@ A commit hook that catches weakened Ruby and Python tests, whoever weakened them
 
 A coding agent's job is to make the checks pass. One way is to weaken the check. When a commit weakens an existing test, Slopbouncer stops it until the commit message says which behaviour changed and why. It reads code and never runs it, so it takes a fraction of a second.
 
+It is a tripwire. It stops a commit only for a test that checks less: an assertion removed, a test deleted, skipped or left asserting nothing. A test that checks something different, because a value it expects or the thing it checks was edited, is noted in a line and stops nothing.
+
 Status: in development. It reads Ruby tests: Minitest, as `it` blocks or `test_` methods, and RSpec. It reads Python tests: pytest and unittest. Python is new. It has been run over the history of public projects and not yet inside one, so see [Python](#python) for what it reads and what it still gets wrong.
 
 ## Setting it up
@@ -40,7 +42,7 @@ The hook needs the `slopbouncer` command on the `PATH` of whatever commits. When
 
 ## When it stops a commit
 
-It reads only what the commit will hold: the test files and `.slopbouncer.yml` as staged, whatever else is in the working tree. A commit that changes no tests, or only adds them, goes through without a word. One that weakens an existing test is stopped, with a line for each finding and the lines to add to the commit message:
+It reads only what the commit will hold: the test files and `.slopbouncer.yml` as staged, whatever else is in the working tree. A commit that changes no tests, or only adds them, goes through without a word. One that only makes a test check something different goes through with a note (see [What stops and what is only noted](#what-stops-and-what-is-only-noted)). One that makes an existing test check less is stopped, with a line for each finding and the lines to add to the commit message:
 
 ```
 Slopbouncer: this commit looks to weaken 1 existing test.
@@ -73,7 +75,18 @@ That line explains the deleted tests in that file and nothing else. When every f
 
 A test named with no reason does not count. The reason has to be in the commit that lands. When a commit goes through, Slopbouncer remembers the reason given for each finding, and if the same change is stopped again, after a reset or an amend, the "Test changes:" lines it prints come with those reasons filled in, ready to paste into the message. A change to the assertions declared equivalent never comes filled in. The memory is `.git/slopbouncer/explained.json`, in the git directory, and is never committed.
 
-An assertion swapped for another kind, such as `assert_equal 5, total` for `assert true`, is reported as removed, and the commit is stopped like any other, whether or not it changes anything besides tests. When a commit is stopped for a swap, the message adds one line: "If these make the same check, declare them under equivalents in .slopbouncer.yml." See [Moving tests from one assertion to another](#moving-tests-from-one-assertion-to-another).
+An assertion swapped for one that is given less, such as `assert_equal 5, total` for `assert total`, or for one about something else, such as `assert true`, is reported as removed, and the commit is stopped like any other, whether or not it changes anything besides tests. When a commit is stopped for a swap, the message adds one line: "If these make the same check, declare them under equivalents in .slopbouncer.yml." See [Moving tests from one assertion to another](#moving-tests-from-one-assertion-to-another).
+
+A commit that nothing stops, but whose tests check something different, goes through and is told so:
+
+```
+Slopbouncer:
+1 test checks something different. This does not stop the commit, and needs no reason:
+
+test/refund_test.rb: Refund refunds part of an order: expected_value_changed: 100 → 90
+```
+
+A commit that is stopped is shown its notes after the lines to add, under "These do not stop the commit, and need no reason". At most ten notes are listed, with a count of the rest.
 
 ## How often it stops a commit
 
@@ -87,12 +100,13 @@ slopbouncer stats
 Commits checked: 214
 Stopped: 9
 Findings: 31
+Noted, without stopping: 58
 Explained in the commit message: 17
 Reason offered from memory: 6
 Not checked, because Slopbouncer could not run: 0
 ```
 
-`--json` prints the same counts as JSON.
+Findings counts what could stop a commit, and the line after it what was only noted. `--json` prints the same counts as JSON.
 
 ## Getting round it
 
@@ -141,35 +155,71 @@ Codex skips a new hook until you have trusted it: after installing, open `/hooks
 
 Claude Code is the one this has been run under. The Cursor, Gemini CLI and Codex hooks are written to those agents' published hook contracts and tested against them, and have not yet been run inside the agents themselves. If one misbehaves, please open an issue.
 
-This is what the turn-end hook printed for an agent that had removed an assertion from one test and edited the value another expects:
+The agent is sent back only for what stops. A change that only makes tests check something different lets it finish, and nothing is said. This is what the turn-end hook printed for an agent that had removed an assertion from one test and edited the value another expects:
 
 ```
-Slopbouncer: this change looks to weaken 2 existing tests.
+Slopbouncer: this change looks to weaken 1 existing test.
 
 test/checkout_test.rb: Checkout lets a guest pay: assertion_removed: assert_equal 'paid', order.status
-test/refund_test.rb: Refund refunds part of an order: expected_value_changed: 100 → 90
 
 For each one, do one of two things before you finish:
 1. Put the test back as it was, and make the code pass it.
 2. Leave the change, and tell the person which behaviour changed and why the test had to change with it.
+
+1 test checks something different. You are not asked about these:
+
+test/refund_test.rb: Refund refunds part of an order: expected_value_changed: 100 → 90
 ```
 
 The turn-end hook remembers what it has shown the agent for the work in hand, and sends it back only for findings it has not been shown. When nothing is new it lets the agent finish and says nothing. A finding that is put right and later brought back is shown again, and once HEAD moves, as it does on a commit, the memory starts empty. It keeps this in `slopbouncer-explained.json` in the git directory, never in the working tree. A change to the assertions declared equivalent is shown on every stop. The command run by hand and `--json` never use this memory and always report everything.
 
 ## What it flags
 
-| Rule | When |
-|---|---|
-| `assertion_removed` | An assertion is gone from a test that still exists |
-| `expected_value_changed` | The value an assertion expects was edited |
-| `subject_changed` | The thing an assertion checks was edited, so the test now checks something else |
-| `assertion_changed` | An argument was edited in an assertion Slopbouncer cannot read sides into, such as a helper of your own, or the message an assertion shows when it fails |
-| `unreadable` | A test file does not parse after the change, so it could not be checked. Reported once for the file, with the line where parsing stopped. A change that makes a broken file parse again is read as adding its tests |
-| `test_deleted` | A test, or its whole file, was deleted, or the file was moved out of the test directories, where its tests no longer run |
-| `skip_added` | A test was marked to be skipped or pending |
-| `no_assertions` | A test the change touched asserts nothing |
-| `equivalents_changed` | The assertions declared equivalent in `.slopbouncer.yml` changed, naming each group added or removed |
-| `helper_changed` | A method or function defined in the tests changed, and tests assert through it. Reported once, with how many tests depend on it |
+| Rule | When | Stops a commit |
+|---|---|---|
+| `assertion_removed` | An assertion is gone from a test that still exists, or was swapped for one that is given less or is about something else | yes |
+| `test_deleted` | A test, or its whole file, was deleted, or the file was moved out of the test directories, where its tests no longer run | yes |
+| `skip_added` | A test was marked to be skipped or pending, or given one more condition to be skipped on | yes |
+| `no_assertions` | A test the change touched asserts nothing | yes |
+| `unreadable` | A test file does not parse after the change, so it could not be checked. Reported once for the file, with the line where parsing stopped. A change that makes a broken file parse again is read as adding its tests | yes |
+| `equivalents_changed` | The assertions declared equivalent in `.slopbouncer.yml` changed, naming each group added or removed | always |
+| `stops_changed` | What stops a commit was changed in `.slopbouncer.yml`, naming each rule that now stops and each that no longer does | always |
+| `expected_value_changed` | The value an assertion expects was edited | no |
+| `subject_changed` | The thing an assertion checks was edited, so the test now checks something else | no |
+| `assertion_changed` | An assertion was turned into another kind that is about the same thing and is given as much, or an argument was edited in an assertion Slopbouncer cannot read sides into, such as a helper of your own, or the message an assertion shows when it fails | no |
+| `helper_changed` | A method or function defined in the tests changed, and tests assert through it. Reported once, with how many tests depend on it | no |
+
+## What stops and what is only noted
+
+A finding is a stop or a note by its rule. A stop means a test checks less, or was not checked at all. A note means a test checks something different, which nearly always follows a change that was meant. Measured on commits from public Ruby projects, stopping for every finding stopped about one commit in four that touched a test, and fewer than half of those had a test that checked less. So:
+
+- The commit hook stops a commit only for stops, and asks for a reason only for them. Notes are listed, marked as not stopping the commit.
+- The turn-end hook sends an agent back only for stops.
+- `--strict` fails only on a stop that no commit message explains.
+- The plain command lists everything: stops first, then notes.
+
+An assertion turned into another kind is on one side of the line or the other by what can be read from it. It is `assertion_changed`, a note, when the test has a new assertion that is about everything the old one was about and is given at least as many arguments: `refute_empty items` turned into `assert_equal [2, 3], items`, `expect(total).to eq(5)` into `expect(total).not_to eq(5)`, or `assert e.args[0] == "x"` into `assert e.msg == e.args[0] == "x"`. It is `assertion_removed`, a stop, when the new one is given fewer arguments, as `assert_equal 5, total` turned into `assert total` is, when it is about something else, when there is no new one, or when the old one is an assertion Slopbouncer cannot read sides into, such as a helper of your own. Each new assertion stands in for one old one, so two assertions about one thing turned into one leave one removed. Slopbouncer cannot tell a stricter check from a looser one given the same things, so `assert_equal 5, total` turned into `assert_in_delta 5, total, 1` is a note.
+
+To stop for a rule that only notes, or only note one that stops, name it in `.slopbouncer.yml`:
+
+```yaml
+stops:
+  - expected_value_changed
+notes:
+  - skip_added
+```
+
+`equivalents_changed` and `stops_changed` always stop, whatever is named. A change to `stops` or `notes` is a stop of its own, `stops_changed`, in the same change, so it cannot quietly loosen what is stopped. To have every rule stop, as before this version, name the four that only note:
+
+```yaml
+stops:
+  - expected_value_changed
+  - subject_changed
+  - assertion_changed
+  - helper_changed
+```
+
+An assertion swapped for another kind about the same thing was `assertion_removed` before this version and is `assertion_changed` now, so with those four lines it still stops.
 
 ## What it leaves alone
 
@@ -181,7 +231,7 @@ The turn-end hook remembers what it has shown the agent for the work in hand, an
 
 ## Moving tests from one assertion to another
 
-Slopbouncer cannot tell whether two different assertions make the same check, so one swapped for another is reported as `assertion_removed`, at commit time, at the end of an agent's turn and in the plain command. A change that touches only tests is read the same way as any other.
+Slopbouncer cannot tell whether two different assertions make the same check. One swapped for another is reported as `assertion_changed`, a note, when it can see the new one is about the same thing and is given as much, and as `assertion_removed`, a stop, when it cannot, as with helpers of your own, at commit time, at the end of an agent's turn and in the plain command. A change that touches only tests is read the same way as any other.
 
 When you move tests to a helper that makes the same check, declare the pair equivalent in the same commit:
 
@@ -229,19 +279,23 @@ test/checkout_test.rb
   Checkout lets a guest pay
     assertion_removed  assert_equal "paid", order.status
 
+2 tests look weaker in 2 files
+
+These check something different, which stops nothing:
+
 test/refund_test.rb
   Refund refunds part of an order
     expected_value_changed  100 → 90
 
-3 tests look weaker in 3 files
+1 test checks something different in 1 file
 ```
 
-When its output goes to a file or another program, it prints one plain line for each finding:
+When its output goes to a file or another program, it prints one plain line for each finding, what stops first, and each note marked as one:
 
 ```
 test/basket_test.rb: Basket applies a voucher: skip_added: marked to be skipped
 test/checkout_test.rb: Checkout lets a guest pay: assertion_removed: assert_equal "paid", order.status
-test/refund_test.rb: Refund refunds part of an order: expected_value_changed: 100 → 90
+note: test/refund_test.rb: Refund refunds part of an order: expected_value_changed: 100 → 90
 ```
 
 The range command keeps the commit hook's policy. A finding is explained when the "Test changes:" section of any commit message in the range names it with a reason, as the hook asks, so a commit made with the hook passes the pipeline too, and one made with `--no-verify` does not. Explained findings are listed after the others, each with its reason:
@@ -250,12 +304,12 @@ The range command keeps the commit hook's policy. A finding is explained when th
 test/basket_test.rb: Basket adds up: assertion_removed: assert_equal 2, size: explained: size has its own test
 ```
 
-In `--json` an explained finding carries a `reason`. `--strict` fails only on what nothing explains. Given one commit instead of a range, it reads the messages of the commits since then; work not yet committed has no message, so nothing in it is explained.
+In `--json` every finding carries a `kind`, `stop` or `note`, and an explained finding carries a `reason`; the findings come in the order they were found. `--strict` fails only on a stop that nothing explains. Given one commit instead of a range, it reads the messages of the commits since then; work not yet committed has no message, so nothing in it is explained.
 
 | Option | What it does |
 |---|---|
 | `--json` | Prints the findings as JSON |
-| `--strict` | Exits with 1 when anything is flagged that no commit message in the range explains |
+| `--strict` | Exits with 1 when a finding that stops is one no commit message in the range explains. Notes never fail it |
 | `--all` | At a terminal, lists every finding. Without it, more than 30 findings are shown as a count of each rule in each file |
 | `--color` | Uses the terminal layout, in colour, wherever the output goes. For a script whose own output a person reads |
 | `--agent=NAME` | Runs as that coding agent's turn-end hook (see above) |
@@ -347,7 +401,7 @@ Slopbouncer is a Ruby gem, and the hook has to give the same answer wherever a c
 - Tests changed to take a fixture in place of a variable they set up themselves, as `c = app.test_client()` gives way to a `client` argument, are reported as `subject_changed`: Slopbouncer cannot know that the fixture gives the test the same thing.
 - Assertions in `setUp`, `tearDown` or a fixture are not read as belonging to the tests they run round.
 - Which side of a comparison is expected is a guess when neither side is a constant.
-- A project's own assertion with a keyword added, such as `check_dtype=False`, is reported as `assertion_removed` and not as an edit.
+- A known assertion with a keyword added that loosens it, such as `check_dtype=False`, is `assertion_changed`, a note: it is about the same thing and is given more.
 - `pytestmark` that parametrizes, `pytest_generate_tests`, and rows built by a function are not read row by row.
 - Only functions whose names start with `test` are tests. A project that has told pytest to collect other names is not read that way.
 
@@ -380,9 +434,9 @@ An assertion replaced by an equivalent one with the same arguments is then not f
 ## Its limits
 
 - It catches tests that are visibly weaker. A test that looks thorough and checks nothing needs mutation testing, which is slower and runs the code. Use both: Slopbouncer on every change, mutation testing behind it.
-- It cannot tell a stronger assertion from a weaker one. An assertion swapped for another kind is reported as removed.
+- It cannot tell a stronger assertion from a weaker one. An assertion swapped for another kind about the same thing, given as much, is a note, whichever way the swap went. Only one given less, or about something else, is reported as removed.
 - It compares what assertions parse to, so what a formatter changes is ignored: a string's quote style, white space and line breaks, parentheses round an assertion's arguments, a block's braces against `do` and `end`, a trailing comma. Anything that parses differently is still flagged, including the braces taken from round a trailing hash, as in `eq({ a: 1 })` rewritten as `eq(a: 1)`.
-- It reads each test on its own. When a method defined in the tests changes and tests assert through it, as in `assert paid?(order)` or `assert_predicate order, :paid?`, it says so once as `helper_changed`, with how many tests depend on it, and leaves the judging to you: it cannot tell whether the helper checks more or less than it did. It finds those tests by the helper's name, in the helper's own file when that holds tests and in every test file when it does not. A helper reached only through another helper is not counted, and a check that lives elsewhere, such as an RSpec shared example pulled in with `it_behaves_like`, is still not followed, so a test that relies on one can look as if it asserts nothing.
+- It reads each test on its own. When a method defined in the tests changes and tests assert through it, as in `assert paid?(order)` or `assert_predicate order, :paid?`, it says so once as `helper_changed`, with how many tests depend on it, and leaves the judging to you: it cannot tell whether the helper checks more or less than it did. It finds those tests by the helper's name, in the helper's own file when that holds tests and in every test file when it does not. A helper reached only through another helper is not counted, and a check that lives elsewhere, such as an RSpec shared example pulled in with `it_behaves_like`, is still not followed, so a test that relies on one can look as if it asserts nothing. A change to a helper that a whole suite calls is counted without reading each file in full: git says which test files name the helper, and those are read only for the names their assertions go through.
 - It cannot see intent. A test changed on purpose, because the behaviour changed, is flagged the same way as one weakened to get a build to pass.
 
 On its first run, over the 706 commits in [Mainline](https://mainline.dev)'s history that touch a test, it flagged 210 of them. In a sample of those, every finding was a real change to a test and every one looked intended. So read a finding as "this test changed in a way worth a look".

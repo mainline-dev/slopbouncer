@@ -2,8 +2,9 @@ Slopbouncer: a static check that catches tests which got weaker.
 
 Purpose
 Coding agents make checks pass. One way is to weaken the test.
-Slopbouncer is a commit hook. A commit that weakens an existing test
-is stopped until its message says which behaviour changed and why,
+Slopbouncer is a commit hook and a tripwire. A commit that makes an
+existing test check less is stopped until its message says which
+behaviour changed and why,
 whoever made it: a person, or an agent working for one. The reasons
 then sit in the history beside the change. The same check runs as a
 plain command in a pipeline, as the backstop to the hook, and reports
@@ -31,6 +32,11 @@ Principles
   it changes what Slopbouncer will flag.
 - A broken setup never stops a commit. When the hook cannot run, it
   says the commit was not checked, lets it through and logs it.
+- It is a tripwire, not a stream of notes. A finding stops a change
+  only when a test checks less, or could not be checked. A test that
+  checks something different is noted and asks for nothing. Stopping
+  for every finding stopped about one test-touching commit in four,
+  and in fewer than half of those did a test check less.
 - It is honest about its limit: it catches tests that are visibly
   weaker. A test that looks thorough and checks nothing needs
   mutation testing.
@@ -53,12 +59,18 @@ How it works
    either way. Remember the reasons once a commit goes through.
 
 Rules
+Stops: assertion_removed, test_deleted, skip_added, no_assertions,
+unreadable, equivalents_changed, stops_changed. Notes:
+expected_value_changed, subject_changed, assertion_changed,
+helper_changed. A project moves a rule across under stops or notes in
+.slopbouncer.yml.
 - assertion_removed: an assertion is gone from a test that still
-  exists.
+  exists, or was swapped for one given less or about something else.
 - expected_value_changed: the value an assertion expects was edited.
 - subject_changed: the thing an assertion checks was edited.
 - assertion_changed: an argument was edited in an assertion it cannot
-  read sides into, such as a project's own helper.
+  read sides into, such as a project's own helper, or an assertion
+  was turned into another kind about the same thing, given as much.
 - unreadable: a test file does not parse after the change, so it was
   not checked. Reported once for the file. A file that parses again
   is read as new.
@@ -70,6 +82,7 @@ Rules
   .slopbouncer.yml changed.
 - helper_changed: a method defined in the tests changed, and tests
   assert through it. Reported once, with how many tests depend on it.
+- stops_changed: what stops a commit was changed in .slopbouncer.yml.
 
 Rules, later
 - New test that would pass against the previous commit's code. This
